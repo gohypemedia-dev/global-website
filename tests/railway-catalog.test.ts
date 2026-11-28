@@ -77,6 +77,24 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
     rmSync(dir, { recursive: true, force: true });
   });
 
+  const hydraulicIds = await createProducts({
+    product_type: "Hydraulic Lifting Barrier", machine_no: "HYD-TEST",
+    pedestal_no: "HP-1, HP-2", locking_no: "HL-1, HL-2",
+    control_panel_no: "HC-1", power_pack_no: "PACK-1, PACK-2",
+  });
+  assert.equal(hydraulicIds.length, 7);
+  const hydraulic = (await listProducts("HYD-TEST")).products;
+  assert.deepEqual(hydraulic.map(p => p.product_type).sort(), [
+    "Control Panel Unit", "Locking Unit", "Locking Unit", "Pedestal Unit", "Pedestal Unit", "Power Pack Unit", "Power Pack Unit",
+  ]);
+  assert.equal(new Set(hydraulic.map(p => p.sku)).size, 7);
+  assert.deepEqual(hydraulic.filter(p => p.power_pack_no).map(p => p.power_pack_no).sort(), ["PACK-1", "PACK-2"]);
+  assert.ok(hydraulic.every(p => p.elb_type === "Hydraulic Lifting Barrier"));
+  await assert.rejects(createProducts({ product_type: "Hydraulic Lifting Barrier", power_pack_no: "A,B,C" }), /at most two Power Pack/);
+  const packId = hydraulic.find(p => p.power_pack_no === "PACK-1")!.id;
+  await saveProduct({ ...hydraulic.find(p => p.id === packId)!, power_pack_no: "PACK-UPDATED" }, packId);
+  assert.equal((await listProducts("PACK-UPDATED")).products[0].power_pack_no, "PACK-UPDATED");
+
   // Every field is optional.
   const [blankId] = await createProducts({});
   const blank = (await listProducts()).products.find((p) => p.id === blankId)!;

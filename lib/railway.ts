@@ -127,18 +127,20 @@ export const ELB_MODELS = [
   "ELB 110 V AC",
 ] as const;
 
-export const COMPONENT_TYPES = ["Pedestal Unit", "Locking Unit", "Control Panel Unit"] as const;
+export const HYDRAULIC_BARRIER = "Hydraulic Lifting Barrier";
+export const COMPONENT_TYPES = ["Pedestal Unit", "Locking Unit", "Control Panel Unit", "Power Pack Unit"] as const;
 
-/** All eight selectable Types of Product. */
-export const PRODUCT_TYPES: string[] = [...ELB_MODELS, ...COMPONENT_TYPES];
+/** Complete barriers and standalone components available in the registry. */
+export const PRODUCT_TYPES: string[] = [...ELB_MODELS, HYDRAULIC_BARRIER, ...COMPONENT_TYPES];
 
-export type UnitNumberField = "machine_no" | "pedestal_no" | "locking_no" | "control_panel_no";
+export type UnitNumberField = "machine_no" | "pedestal_no" | "locking_no" | "control_panel_no" | "power_pack_no";
 
 /** The unit number that identifies each component type. */
 export const COMPONENT_NUMBER_FIELD: Record<(typeof COMPONENT_TYPES)[number], UnitNumberField> = {
   "Pedestal Unit": "pedestal_no",
   "Locking Unit": "locking_no",
   "Control Panel Unit": "control_panel_no",
+  "Power Pack Unit": "power_pack_no",
 };
 
 /** A Complete ELB is supplied as 1 Control Panel, 2 Locking Units and 2 Pedestal Units: five QR codes. */
@@ -149,6 +151,11 @@ export const ELB_SET: { type: (typeof COMPONENT_TYPES)[number]; index: number }[
   { type: "Pedestal Unit", index: 0 },
   { type: "Pedestal Unit", index: 1 },
 ];
+
+export const componentSet = (type: string) => type === HYDRAULIC_BARRIER
+  ? [...ELB_SET, { type: "Power Pack Unit" as const, index: 0 }, { type: "Power Pack Unit" as const, index: 1 }]
+  : ELB_SET;
+export const isCompleteBarrier = (type: string) => type === HYDRAULIC_BARRIER || isCompleteElb(type);
 
 export const isCompleteElb = (type: string) => (ELB_MODELS as readonly string[]).includes(type);
 export const isComponentType = (type: string): type is (typeof COMPONENT_TYPES)[number] =>
@@ -163,6 +170,7 @@ export function matchProductType(input: unknown): string {
 /** Which unit number fields apply to a Type of Product. A Complete ELB activates all of them. */
 export function activeNumberFields(type: string): UnitNumberField[] {
   if (isComponentType(type)) return [COMPONENT_NUMBER_FIELD[type]];
+  if (type === HYDRAULIC_BARRIER) return ["machine_no", "pedestal_no", "locking_no", "control_panel_no", "power_pack_no"];
   return ["machine_no", "pedestal_no", "locking_no", "control_panel_no"];
 }
 

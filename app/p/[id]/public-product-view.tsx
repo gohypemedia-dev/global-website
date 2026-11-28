@@ -226,6 +226,10 @@ function PublicProductInner({ product }: { product: Product }) {
                     <span className="text-neutral-500 font-medium">Control Panel No.</span>
                     <span className="sm:col-span-2 font-mono text-neutral-900 font-semibold">{product.control_panel_no || "—"}</span>
                   </div>
+                  {product.power_pack_no && <div className="grid grid-cols-1 sm:grid-cols-3 px-6 py-3.5 text-sm">
+                    <span className="text-neutral-500 font-medium">Power Pack No.</span>
+                    <span className="sm:col-span-2 font-mono text-neutral-900 font-semibold">{product.power_pack_no}</span>
+                  </div>}
                   <div className="grid grid-cols-1 sm:grid-cols-3 px-6 py-3.5 text-sm">
                     <span className="text-neutral-500 font-medium">Build / Version Number</span>
                     <span className="sm:col-span-2 font-mono text-neutral-900 font-semibold">{product.version_no || "—"}</span>

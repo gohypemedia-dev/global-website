@@ -12,12 +12,12 @@ import {
 } from "./catalog-db";
 import {
   COMPONENT_NUMBER_FIELD,
-  ELB_SET,
+  componentSet,
   PRODUCT_TYPES,
   RAILWAY_ZONES,
   type ServiceRecord,
   formatServiceRecords,
-  isCompleteElb,
+  isCompleteBarrier,
   isComponentType,
   isValidIsoDate,
   matchDivision,
@@ -58,6 +58,7 @@ export type ProductInput = {
   pedestal_no: string;
   locking_no: string;
   control_panel_no: string;
+  power_pack_no: string;
   date_of_supply: string;
   date_of_installation: string;
   date_of_commissioning: string;
@@ -147,6 +148,7 @@ function hydrate(row: Record<string, unknown>): Product {
     pedestal_no: text("pedestal_no"),
     locking_no: text("locking_no"),
     control_panel_no: text("control_panel_no"),
+    power_pack_no: text("power_pack_no"),
     date_of_supply: supply,
     date_of_installation: installation,
     date_of_commissioning: text("date_of_commissioning"),
@@ -277,6 +279,7 @@ const TEXT_FIELDS = [
   "pedestal_no",
   "locking_no",
   "control_panel_no",
+  "power_pack_no",
   "comments",
 ] as const;
 
@@ -399,15 +402,17 @@ export async function validateProduct(
  * share the machine number, location and dates.
  */
 export function expandRecords(p: ProductInput): ProductInput[] {
-  if (!isCompleteElb(p.product_type)) return [p];
+  if (!isCompleteBarrier(p.product_type)) return [p];
   const pedestals = splitUnitNumbers(p.pedestal_no);
   const lockings = splitUnitNumbers(p.locking_no);
   if (pedestals.length > 2)
     throw new Error("A Complete ELB has 2 Pedestal Units. Enter at most two Pedestal Numbers, separated by a comma.");
   if (lockings.length > 2)
     throw new Error("A Complete ELB has 2 Locking Units. Enter at most two Locking Numbers, separated by a comma.");
-  const numbers = { "Pedestal Unit": pedestals, "Locking Unit": lockings, "Control Panel Unit": [p.control_panel_no] };
-  return ELB_SET.map(({ type, index }) => ({
+  const packs = splitUnitNumbers(p.power_pack_no);
+  if (packs.length > 2) throw new Error("A Hydraulic Lifting Barrier has 2 Power Packs. Enter at most two Power Pack Numbers.");
+  const numbers = { "Power Pack Unit": packs, "Pedestal Unit": pedestals, "Locking Unit": lockings, "Control Panel Unit": [p.control_panel_no] };
+  return componentSet(p.product_type).map(({ type, index }) => ({
     ...p,
     product_type: type,
     name: type,
@@ -415,6 +420,7 @@ export function expandRecords(p: ProductInput): ProductInput[] {
     pedestal_no: "",
     locking_no: "",
     control_panel_no: "",
+    power_pack_no: "",
     [COMPONENT_NUMBER_FIELD[type]]: numbers[type][index] ?? "",
   }));
 }
@@ -446,6 +452,7 @@ const COLUMNS = [
   "comments",
   "product_type",
   "control_panel_no",
+  "power_pack_no",
   "service_records",
   "technical_notes",
 ] as const;
@@ -494,9 +501,9 @@ export async function saveProduct(
 ): Promise<number> {
   if (!id) return (await createProducts(raw))[0];
   const p = await validateProduct(raw);
-  if (isCompleteElb(p.product_type))
+  if (isCompleteBarrier(p.product_type))
     throw new Error(
-      "A Complete ELB creates 5 QR codes, so it can only be added as a new entry. Choose this record's unit type instead.",
+      "A complete barrier creates multiple QR codes, so it can only be added as a new entry. Choose this record's unit type instead.",
     );
   const values = columnValues(p);
   const row = await queryOne<{ id: number }>(
@@ -543,6 +550,7 @@ export async function listProducts(
     "p.pedestal_no",
     "p.locking_no",
     "p.control_panel_no",
+    "p.power_pack_no",
     serialExpr,
   ];
   const where = ` WHERE (${searchable.map((c) => `${c} ILIKE $1`).join(" OR ")})
@@ -639,6 +647,7 @@ export const MASTER_HEADERS = [
   "Date of Commissioning",
   "Date of Warranty Expiry",
   "Service Record",
+  "Power Pack No.",
 ] as const;
 
 /** Extra columns in exports; ignored when the file is imported again. */
@@ -658,6 +667,7 @@ const HEADER_ALIASES: Record<string, string[]> = {
   "Type of Product": ["Product Type", "Type of ELB", "Product Name"],
   "Pedestal No.": ["Pedestal No", "Pedestal Number"],
   "Locking No.": ["Locking No", "Locking Number"],
+  "Power Pack No.": ["Power Pack No", "Power Pack Number"],
   "Control Panel No.": ["Control Panel No", "Control Panel Number"],
   "Zonal Railway": ["Zone", "Railway Zone"],
   Division: ["District", "Division / District"],
@@ -701,6 +711,7 @@ function readImportRow(raw: Record<string, string>) {
       pedestal_no: data["Pedestal No."],
       locking_no: data["Locking No."],
       control_panel_no: data["Control Panel No."],
+      power_pack_no: data["Power Pack No."],
       zone: data["Zonal Railway"],
       division: data.Division,
       station_details: data["Nearby Station"],
@@ -718,7 +729,7 @@ function readImportRow(raw: Record<string, string>) {
 
 /** Identifies a unit so the same equipment is not imported twice. */
 function identityKey(p: ProductInput): { key: string; sql: string; params: unknown[] } | null {
-  if (isCompleteElb(p.product_type) && p.machine_no) {
+  if (isCompleteBarrier(p.product_type) && p.machine_no) {
     return {
       key: `elb|${key(p.machine_no)}`,
       sql: "SELECT id FROM products WHERE elb_type<>'' AND LOWER(machine_no)=$1 LIMIT 1",
@@ -862,7 +873,7 @@ export async function importSpreadsheet(
         const existing = await queryOne<{ id: number }>(identity.sql, identity.params);
         if (seen.has(identity.key) || existing) {
           row.status = "duplicate";
-          row.message = isCompleteElb(product.product_type)
+          row.message = isCompleteBarrier(product.product_type)
             ? `Machine No. ${product.machine_no} is already registered; skipped.`
             : "This unit number is already registered; skipped.";
           rows.push(row);
@@ -927,6 +938,7 @@ function exportRow(p: Product, origin: string): string[] {
     p.date_of_commissioning,
     p.date_of_warranty_expiry,
     formatServiceRecords(p.service_records),
+    p.power_pack_no,
     p.sku,
     p.under_warranty,
     p.product_type ? p.elb_type : "",
@@ -1030,7 +1042,7 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: computed ? "FF6B7280" : "FF111827" } };
     cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
   });
-  for (const h of ["Machine No.", "Pedestal No.", "Locking No.", "Control Panel No.", "Version No.", "QR Code Number"]) {
+  for (const h of ["Machine No.", "Pedestal No.", "Locking No.", "Control Panel No.", "Power Pack No.", "Version No.", "QR Code Number"]) {
     if (headers.includes(h)) ws.getColumn(col(h)).numFmt = "@";
   }
   for (const h of ["Date of Supply", "Date of Installation", "Date of Commissioning", "Date of Warranty Expiry"]) {

@@ -14,13 +14,15 @@ import type {
 import {
   COMPONENT_TYPES,
   ELB_MODELS,
+  HYDRAULIC_BARRIER,
+  componentSet,
   PRODUCT_TYPES,
   RAILWAY_ZONES,
   type UnitNumberField,
   activeNumberFields,
   displayDate,
   divisionsForZone,
-  isCompleteElb,
+  isCompleteBarrier,
   todayInIndia,
   underWarranty,
   warrantyExpiry,
@@ -66,6 +68,7 @@ const emptyProduct: ProductInput = {
   pedestal_no: "",
   locking_no: "",
   control_panel_no: "",
+  power_pack_no: "",
   date_of_supply: "",
   date_of_installation: "",
   date_of_commissioning: "",
@@ -333,7 +336,7 @@ export default function CatalogAdmin() {
         editing.id
           ? "Equipment record updated."
           : created > 1
-            ? `Complete ELB added: ${created} QR codes created (1 Control Panel, 2 Locking and 2 Pedestal Units).`
+            ? `Barrier added: ${created} component records and QR codes created.`
             : "Equipment added. Its QR code has been generated.",
       );
     });
@@ -344,7 +347,7 @@ export default function CatalogAdmin() {
     if (!editing) return;
     const active = activeNumberFields(type);
     const next: Editing = { ...editing, product_type: type };
-    for (const field of ["machine_no", "pedestal_no", "locking_no", "control_panel_no"] as UnitNumberField[]) {
+    for (const field of ["machine_no", "pedestal_no", "locking_no", "control_panel_no", "power_pack_no"] as UnitNumberField[]) {
       // Units of a Complete ELB keep the machine number they belong to.
       if (!active.includes(field) && !(field === "machine_no" && editing.elb_type)) next[field] = "";
     }
@@ -540,6 +543,7 @@ export default function CatalogAdmin() {
                         p.pedestal_no && `Pedestal ${p.pedestal_no}`,
                         p.locking_no && `Locking ${p.locking_no}`,
                         p.control_panel_no && `Panel ${p.control_panel_no}`,
+                        p.power_pack_no && `Power Pack ${p.power_pack_no}`,
                       ]
                         .filter(Boolean)
                         .join(" · ") || p.category}
@@ -1095,7 +1099,7 @@ export default function CatalogAdmin() {
                       <div>
                         <h2>Types of Product</h2>
                         <p>
-                          A Complete ELB creates 5 QR codes: 1 Control Panel Unit, 2 Locking Units
+                          A Hydraulic Lifting Barrier creates 7 QR codes (including 2 Power Packs). A Complete ELB creates 5 QR codes: 1 Control Panel Unit, 2 Locking Units
                           and 2 Pedestal Units. Individual units create one QR code.
                         </p>
                       </div>
@@ -1114,14 +1118,14 @@ export default function CatalogAdmin() {
                             <tr key={t}>
                               <td>
                                 <strong>{t}</strong>
-                                {isCompleteElb(t) && <small className="muted-text block-text">Complete ELB</small>}
+                                {isCompleteBarrier(t) && <small className="muted-text block-text">Complete barrier</small>}
                               </td>
                               <td>
-                                {isCompleteElb(t)
+                                {isCompleteBarrier(t)
                                   ? "Machine, Pedestal (×2), Locking (×2) and Control Panel No."
                                   : `${t.replace(" Unit", "")} No.`}
                               </td>
-                              <td>{isCompleteElb(t) ? 5 : 1}</td>
+                              <td>{isCompleteBarrier(t) ? componentSet(t).length : 1}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1142,7 +1146,7 @@ export default function CatalogAdmin() {
                         and Division are dropdowns (Division lists only the chosen
                         zone&apos;s divisions), and dates are checked as you type. Do
                         not add QR Code Numbers; the registry generates a random
-                        16-digit number for every unit, and a Complete ELB gets 5.
+                        16-digit number for every unit, a Complete ELB gets 5, and a Hydraulic Lifting Barrier gets 7.
                       </p>
 
                       <div style={{ display: "flex", gap: "10px", margin: "14px 0", flexWrap: "wrap" }}>
@@ -1460,7 +1464,7 @@ export default function CatalogAdmin() {
             <p className="form-note">
               {editing.id
                 ? "The QR Code Number and permanent public scan link of this record never change."
-                : "QR Code Numbers are generated automatically as random 16-digit numbers. A Complete ELB creates 5 QR codes: 1 Control Panel Unit, 2 Locking Units and 2 Pedestal Units."}{" "}
+                : "QR Code Numbers are generated automatically as random 16-digit numbers. A Hydraulic Lifting Barrier creates 7 QR codes (including 2 Power Packs). A Complete ELB creates 5 QR codes: 1 Control Panel Unit, 2 Locking Units and 2 Pedestal Units."}{" "}
               All fields are optional.
             </p>
 
@@ -1487,6 +1491,7 @@ export default function CatalogAdmin() {
                       ))}
                     </optgroup>
                   )}
+                  {!editing.id && <optgroup label="Hydraulic barrier (creates 7 QR codes)"><option value={HYDRAULIC_BARRIER}>{HYDRAULIC_BARRIER}</option></optgroup>}
                   <optgroup label="Individual units (1 QR code)">
                     {COMPONENT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -1502,15 +1507,16 @@ export default function CatalogAdmin() {
               {unitField(
                 "pedestal_no",
                 "Pedestal No.",
-                isCompleteElb(editing.product_type) ? "e.g. PED-01, PED-02" : "e.g. PED-01",
-                isCompleteElb(editing.product_type) ? "Enter both Pedestal Numbers, separated by a comma." : undefined,
+                isCompleteBarrier(editing.product_type) ? "e.g. PED-01, PED-02" : "e.g. PED-01",
+                isCompleteBarrier(editing.product_type) ? "Enter both Pedestal Numbers, separated by a comma." : undefined,
               )}
               {unitField(
                 "locking_no",
                 "Locking No.",
-                isCompleteElb(editing.product_type) ? "e.g. LCK-01, LCK-02" : "e.g. LCK-01",
-                isCompleteElb(editing.product_type) ? "Enter both Locking Numbers, separated by a comma." : undefined,
+                isCompleteBarrier(editing.product_type) ? "e.g. LCK-01, LCK-02" : "e.g. LCK-01",
+                isCompleteBarrier(editing.product_type) ? "Enter both Locking Numbers, separated by a comma." : undefined,
               )}
+              {unitField("power_pack_no", "Power Pack No.", editing.product_type === HYDRAULIC_BARRIER ? "e.g. PP-01, PP-02" : "e.g. PP-01", editing.product_type === HYDRAULIC_BARRIER ? "Enter both Power Pack Numbers, separated by a comma." : undefined)}
               {unitField("control_panel_no", "Control Panel No.", "e.g. CP-101")}
 
               {/* Zonal Railway */}
@@ -1912,6 +1918,7 @@ export default function CatalogAdmin() {
                     ["Machine No.", selected.machine_no || "—"],
                     ["Pedestal No.", selected.pedestal_no || "—"],
                     ["Locking No.", selected.locking_no || "—"],
+                    ["Power Pack No.", selected.power_pack_no || "?"],
                     ["Control Panel No.", selected.control_panel_no || "—"],
                     ["Zonal Railway", selected.zone || "—"],
                     ["Division", selected.division || "—"],
