@@ -9,6 +9,10 @@ import { LanguageProvider } from "../../context/LanguageContext";
 import type { Product } from "@/lib/catalog";
 
 function PublicProductInner({ product }: { product: Product }) {
+  const brand = product.brand?.trim();
+  const manufacturer = !brand || brand.toUpperCase() === "GLOBAL"
+    ? "GLOBAL DEVICES"
+    : brand;
   const [manualQuery, setManualQuery] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -112,7 +116,7 @@ function PublicProductInner({ product }: { product: Product }) {
               </div>
               <div>
                 <span className="text-neutral-500 mr-2">Manufacturer:</span>
-                <span className="text-white font-medium">{product.brand || "GLOBAL"}</span>
+                <span className="text-white font-medium">{manufacturer}</span>
               </div>
               {product.station_details && (
                 <div>
