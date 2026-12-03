@@ -399,13 +399,8 @@ export default function CatalogAdmin() {
         editing.id
           ? "Equipment record updated."
           : created > 1
-<<<<<<< Updated upstream
-            ? `Barrier added: ${created} component records and QR codes created.`
-            : "Equipment added. Its QR code has been generated.",
-=======
-            ? `Complete ELB added${where}: ${created} QR codes created (1 Control Panel, 2 Locking and 2 Pedestal Units).`
+            ? `Barrier added${where}: ${created} component records and QR codes created.`
             : `Equipment added${where}. Its QR code has been generated.`,
->>>>>>> Stashed changes
       );
     });
   }
@@ -1802,8 +1797,8 @@ export default function CatalogAdmin() {
                 <small>
                   {editing.id
                     ? "Moving a record to another folder keeps its QR code."
-                    : isCompleteElb(editing.product_type)
-                      ? "All 5 QR codes of this ELB are filed here."
+                    : isCompleteBarrier(editing.product_type)
+                      ? "All component QR codes of this barrier are filed here."
                       : "The new QR code is filed here."}
                 </small>
               </label>

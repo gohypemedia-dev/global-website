@@ -538,11 +538,8 @@ const COLUMNS = [
   "comments",
   "product_type",
   "control_panel_no",
-<<<<<<< Updated upstream
   "power_pack_no",
-=======
   "folder_id",
->>>>>>> Stashed changes
   "service_records",
   "technical_notes",
 ] as const;

@@ -130,11 +130,7 @@ export async function ensureDb(): Promise<void> {
         "lc_gate_no", "version_no", "machine_no", "pedestal_no", "locking_no",
         "date_of_supply", "date_of_installation", "date_of_commissioning",
         "date_of_warranty_expiry", "under_warranty", "comments",
-<<<<<<< Updated upstream
-        "product_type", "control_panel_no", "power_pack_no"
-=======
-        "product_type", "control_panel_no", "folder_id"
->>>>>>> Stashed changes
+        "product_type", "control_panel_no", "power_pack_no", "folder_id"
       ];
       for (const col of pgColumns) {
         try {
@@ -232,11 +228,7 @@ export async function ensureDb(): Promise<void> {
         "lc_gate_no", "version_no", "machine_no", "pedestal_no", "locking_no",
         "date_of_supply", "date_of_installation", "date_of_commissioning",
         "date_of_warranty_expiry", "under_warranty", "comments",
-<<<<<<< Updated upstream
-        "product_type", "control_panel_no", "power_pack_no"
-=======
-        "product_type", "control_panel_no", "folder_id"
->>>>>>> Stashed changes
+        "product_type", "control_panel_no", "power_pack_no", "folder_id"
       ];
       for (const col of sqliteCols) {
         try {
