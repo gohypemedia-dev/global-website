@@ -5,7 +5,6 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  Category,
   Folder,
   ImportResult,
   Product,
@@ -33,7 +32,6 @@ import Papa from "papaparse";
 type Section =
   | "Dashboard"
   | "Products"
-  | "Categories"
   | "Zones & Divisions"
   | "QR codes"
   | "Import / Export";
@@ -41,11 +39,10 @@ type Section =
 type Data = {
   products: Product[];
   total: number;
-  categories: Category[];
   folders: Folder[];
   /** Records not kept in any folder. */
   unfiled: number;
-  stats: { products: number; active: number; categories: number };
+  stats: { products: number; active: number };
   imports: { id: string; kind: string; created_at: string }[];
 };
 
@@ -147,7 +144,6 @@ function Icon({ name }: { name: Section }) {
   const paths: Record<Section, string> = {
     Dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
     Products: "m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10",
-    Categories: "M3 7V4h7l3 3h8v13H3V7Z",
     "Zones & Divisions": "M4 19h16M6 15l3-8 3 5 3-3 3 6M9 7V4",
     "QR codes": "M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h3v3h3v3h-6z",
     "Import / Export": "M7 3v13m-4-4 4 4 4-4M17 21V8m-4 4 4-4 4 4",
@@ -188,7 +184,6 @@ export default function CatalogAdmin() {
   const [section, setSection] = useState<Section>("Dashboard");
   const [data, setData] = useState<Data | null>(null);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
   // In Products: null shows the folder overview; otherwise the records of that folder.
   const [folder, setFolder] = useState<string | null>(null);
@@ -202,10 +197,6 @@ export default function CatalogAdmin() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
-  const [categoryEdit, setCategoryEdit] = useState<{
-    id?: string;
-    name: string;
-  } | null>(null);
 
   // Import / Export
   const [kind, setKind] = useState("products");
@@ -224,7 +215,6 @@ export default function CatalogAdmin() {
     try {
       const p = new URLSearchParams({
         q: query,
-        category,
         status,
         page: String(page),
         folder: folder ?? ALL_RECORDS,
@@ -240,7 +230,7 @@ export default function CatalogAdmin() {
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
-  }, [query, category, status, page, folder]);
+  }, [query, status, page, folder]);
 
   useEffect(() => {
     api("session")
@@ -274,7 +264,6 @@ export default function CatalogAdmin() {
     setFolderQuery("");
     setPicked([]);
     setQuery("");
-    setCategory("");
     setStatus("");
     setPage(1);
     setError("");
@@ -290,7 +279,6 @@ export default function CatalogAdmin() {
   function openFolder(id: string | null) {
     setFolder(id);
     setQuery("");
-    setCategory("");
     setStatus("");
     setPage(1);
     setPicked([]);
@@ -553,7 +541,6 @@ export default function CatalogAdmin() {
   const nav: Section[] = [
     "Dashboard",
     "Products",
-    "Categories",
     "Zones & Divisions",
     "QR codes",
     "Import / Export",
@@ -562,7 +549,6 @@ export default function CatalogAdmin() {
   const subtitles: Record<Section, string> = {
     Dashboard: "A clear view of your railway equipment registry.",
     Products: "Manage the information behind every ELB unit scan.",
-    Categories: "Organize equipment lines and component types.",
     "Zones & Divisions": `The ${RAILWAY_ZONES.length} Zonal Railways and their divisions used in every dropdown and in the Excel template.`,
     "QR codes": "Permanent links. Ready for your equipment labels.",
     "Import / Export":
@@ -632,7 +618,7 @@ export default function CatalogAdmin() {
                         p.power_pack_no && `Power Pack ${p.power_pack_no}`,
                       ]
                         .filter(Boolean)
-                        .join(" · ") || p.category}
+                        .join(" · ")}
                     </small>
                     {(folder === null || folder === ALL_RECORDS) && p.folder && (
                       <small className="folder-tag">
@@ -686,20 +672,20 @@ export default function CatalogAdmin() {
         <div className="empty">
           <Icon name="Products" />
           <h3>
-            {query || category || status
+            {query || status
               ? "No matching equipment found"
               : selectable && folder !== ALL_RECORDS
                 ? "This folder is empty"
                 : "Your first railway equipment entry starts here"}
           </h3>
           <p>
-            {query || category || status
+            {query || status
               ? "Try another search or clear your filters."
               : selectable && folder !== ALL_RECORDS && folder !== UNFILED
                 ? "Add equipment here, or import a Master Sheet into this folder. Its QR codes will be kept together."
                 : "Add a product manually or upload your QR Code File.xlsx in Import / Export."}
           </p>
-          {!query && !category && !status && (
+          {!query && !status && (
             <button className="primary" onClick={() => addProduct()}>
               ＋ Add Equipment Record
             </button>
@@ -811,14 +797,7 @@ export default function CatalogAdmin() {
               <p>{subtitles[section]}</p>
             </div>
             <div className="heading-actions">
-              {section === "Categories" ? (
-                <button
-                  className="primary"
-                  onClick={() => setCategoryEdit({ name: "" })}
-                >
-                  ＋ Add category
-                </button>
-              ) : section === "Zones & Divisions" ? null : section === "Products" && folder === null ? (
+              {section === "Zones & Divisions" ? null : section === "Products" && folder === null ? (
                 <>
                   <button className="secondary" onClick={() => openFolder(ALL_RECORDS)}>
                     View all records
@@ -876,10 +855,10 @@ export default function CatalogAdmin() {
                         "Products",
                       ],
                       [
-                        "Categories",
-                        data.stats.categories,
-                        "Organized product groups",
-                        "Categories",
+                        "Folders",
+                        data.folders.length,
+                        "Groups of equipment and QR codes",
+                        "Folders",
                       ],
                       [
                         "Active QR Codes",
@@ -897,7 +876,7 @@ export default function CatalogAdmin() {
                       <div className="stat-card" key={label}>
                         <div>
                           <span>{label}</span>
-                          <Icon name={icon as Section} />
+                          {icon === "Folders" ? <FolderIcon /> : <Icon name={icon as Section} />}
                         </div>
                         <strong>{value}</strong>
                         <small>{caption}</small>
@@ -1140,21 +1119,6 @@ export default function CatalogAdmin() {
                       </select>
                     )}
                     <select
-                      aria-label="Filter by category"
-                      value={category}
-                      onChange={(e) => {
-                        setCategory(e.target.value);
-                        setPage(1);
-                      }}
-                    >
-                      <option value="">All categories</option>
-                      {data.categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
                       aria-label="Filter by status"
                       value={status}
                       onChange={(e) => {
@@ -1247,85 +1211,6 @@ export default function CatalogAdmin() {
                         Next →
                       </button>
                     </div>
-                  </div>
-                </section>
-              )}
-
-              {section === "Categories" && (
-                <section className="panel">
-                  <div className="filter-bar">
-                    <input
-                      aria-label="Search categories"
-                      placeholder="Search categories…"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                    <span>{data.categories.length} categories</span>
-                    <a
-                      download
-                      className="secondary"
-                      href="/api/catalog/export?kind=categories&format=csv"
-                    >
-                      Export CSV ↧
-                    </a>
-                  </div>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Category name</th>
-                          <th>Equipment count</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.categories
-                          .filter((c) =>
-                            c.name.toLowerCase().includes(query.toLowerCase()),
-                          )
-                          .map((c) => (
-                            <tr key={c.id}>
-                              <td>
-                                <strong>{c.name}</strong>
-                              </td>
-                              <td>{c.count}</td>
-                              <td>
-                                <button
-                                  className="text-button"
-                                  onClick={() => setCategoryEdit(c)}
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  className="text-button danger"
-                                  disabled={busy || c.count > 0}
-                                  title={
-                                    c.count
-                                      ? "Reassign products before deletion"
-                                      : undefined
-                                  }
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Delete category “${c.name}”?`,
-                                      )
-                                    )
-                                      action(async () => {
-                                        await api("delete-category", {
-                                          id: c.id,
-                                        });
-                                        await load();
-                                        setNotice("Category deleted.");
-                                      });
-                                  }}
-                                >
-                                  Delete
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
                   </div>
                 </section>
               )}
@@ -2188,71 +2073,6 @@ export default function CatalogAdmin() {
               </button>
               <button className="primary" disabled={busy}>
                 {folderEdit.id ? "Save name" : "Create folder"}
-              </button>
-            </div>
-          </form>
-        </dialog>
-      )}
-
-      {/* Category Edit Dialog */}
-      {categoryEdit && (
-        <dialog
-          open
-          aria-modal="true"
-          className="modal-backdrop"
-          aria-labelledby="category-title"
-          onKeyDown={trapFocus}
-        >
-          <form
-            className="modal small-modal"
-            onSubmit={(e) => {
-              e.preventDefault();
-              action(async () => {
-                await api("category", categoryEdit);
-                setCategoryEdit(null);
-                await load();
-                setNotice("Category saved.");
-              });
-            }}
-          >
-            <div className="modal-heading">
-              <h2 id="category-title">
-                {categoryEdit.id ? "Edit category" : "Add category"}
-              </h2>
-              <button
-                type="button"
-                className="close-button"
-                disabled={busy}
-                onClick={() => setCategoryEdit(null)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            {feedback}
-            <label>
-              Category name
-              <input
-                autoFocus
-                required
-                maxLength={120}
-                value={categoryEdit.name}
-                onChange={(e) =>
-                  setCategoryEdit({ ...categoryEdit, name: e.target.value })
-                }
-              />
-            </label>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => setCategoryEdit(null)}
-              >
-                Cancel
-              </button>
-              <button className="primary" disabled={busy}>
-                Save category
               </button>
             </div>
           </form>
