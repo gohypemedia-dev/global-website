@@ -17,17 +17,7 @@ function PublicProductInner({ product }: { product: Product }) {
   const [manualQuery, setManualQuery] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [showServiceModal, setShowServiceModal] = useState(false);
-  const [serviceSubmitted, setServiceSubmitted] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-
-  const [serviceForm, setServiceForm] = useState({
-    name: "",
-    phone: "",
-    designation: "",
-    issueType: "Preventive Maintenance",
-    details: "",
-  });
 
   async function handleManualLookup(e: React.FormEvent) {
     e.preventDefault();
@@ -50,15 +40,6 @@ function PublicProductInner({ product }: { product: Product }) {
     } finally {
       setSearchLoading(false);
     }
-  }
-
-  function handleServiceSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setServiceSubmitted(true);
-    setTimeout(() => {
-      setShowServiceModal(false);
-      setServiceSubmitted(false);
-    }, 2500);
   }
 
   const whatsappMessage = encodeURIComponent(
@@ -138,7 +119,7 @@ function PublicProductInner({ product }: { product: Product }) {
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              Download PDF Datasheet
+              Download PDF of this QR Code
             </button>
           </div>
         </div>
@@ -153,7 +134,7 @@ function PublicProductInner({ product }: { product: Product }) {
               This railway asset record is marked inactive. Contact GLOBAL support for maintenance and status updates.
             </p>
             <a
-              href="tel:+911145678900"
+              href="tel:+916200264002"
               className="inline-flex items-center justify-center px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-semibold rounded-lg transition"
             >
               Contact Support Desk
@@ -371,11 +352,8 @@ function PublicProductInner({ product }: { product: Product }) {
               <div className="bg-white border border-neutral-200/80 rounded-xl shadow-sm overflow-hidden text-center">
                 <div className="px-6 py-4 border-b border-neutral-100 flex items-center justify-between bg-neutral-50/50">
                   <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-700">
-                    Digital Asset QR Tag
+                    Digital QR Code
                   </h2>
-                  <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                    Official Tag
-                  </span>
                 </div>
                 <div className="p-6">
                   <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-4 inline-block mb-3 shadow-inner">
@@ -386,7 +364,7 @@ function PublicProductInner({ product }: { product: Product }) {
                     />
                   </div>
                   <div className="font-mono text-sm font-bold text-neutral-900 mb-1">{product.sku}</div>
-                  <p className="text-xs text-neutral-500 mb-5">Official Verification Endpoint</p>
+                  <p className="text-xs text-neutral-500 mb-5">QR Code and Unique QR Number</p>
 
                   <div className="no-print space-y-2.5">
                     <button
@@ -397,7 +375,7 @@ function PublicProductInner({ product }: { product: Product }) {
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>
-                      Download Full PDF Datasheet
+                      Download PDF of this QR Code
                     </button>
 
                     <a
@@ -415,50 +393,38 @@ function PublicProductInner({ product }: { product: Product }) {
 
               {/* Quick Actions & Technical Support Hub */}
               <div className="no-print bg-white border border-neutral-200/80 rounded-xl shadow-sm p-6">
-                <h3 className="text-base font-bold text-neutral-900 mb-1">Technical Support & Actions</h3>
+                <h3 className="text-base font-bold text-neutral-900 mb-1">Help and Support</h3>
                 <p className="text-xs text-neutral-600 mb-4">
-                  Direct channels for railway field engineers and station personnel.
+                  Get help for QR Codes and Product related information
                 </p>
 
                 <div className="space-y-2.5">
                   <a
-                    href={`https://wa.me/919876543210?text=${whatsappMessage}`}
+                    href={`https://wa.me/916200264002?text=${whatsappMessage}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full flex items-center justify-between p-3 rounded-lg bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 text-emerald-900 transition group"
                   >
                     <div>
-                      <div className="text-xs font-bold text-emerald-950">WhatsApp Field Desk</div>
-                      <div className="text-[11px] text-emerald-800">Instant technical coordination</div>
+                      <div className="text-xs font-bold text-emerald-950">Whatsapp Help</div>
+                      <div className="text-[11px] text-emerald-800">Click here to whatsapp us directly</div>
                     </div>
                     <span className="text-emerald-700 font-bold group-hover:translate-x-0.5 transition">→</span>
                   </a>
 
                   <a
-                    href="tel:+911145678900"
+                    href="tel:+916200264002"
                     className="w-full flex items-center justify-between p-3 rounded-lg bg-blue-50 hover:bg-blue-100/80 border border-blue-200 text-blue-900 transition group"
                   >
                     <div>
-                      <div className="text-xs font-bold text-blue-950">Engineering Helpline</div>
-                      <div className="text-[11px] text-blue-800">+91 11-4567-8900</div>
+                      <div className="text-xs font-bold text-blue-950">Call us</div>
+                      <div className="text-[11px] text-blue-800">62002-64002</div>
                     </div>
                     <span className="text-blue-700 font-bold group-hover:translate-x-0.5 transition">→</span>
                   </a>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowServiceModal(true)}
-                    className="w-full flex items-center justify-between p-3 rounded-lg bg-amber-50 hover:bg-amber-100/80 border border-amber-200 text-amber-900 transition text-left cursor-pointer group"
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-amber-950">Log Service / Breakdown Ticket</div>
-                      <div className="text-[11px] text-amber-800">Submit maintenance escalation</div>
-                    </div>
-                    <span className="text-amber-700 font-bold group-hover:translate-x-0.5 transition">→</span>
-                  </button>
-
                   <a
-                    href="/products"
+                    href="/downloads"
                     className="w-full flex items-center justify-between p-3 rounded-lg bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-800 transition group"
                   >
                     <div>
@@ -467,30 +433,19 @@ function PublicProductInner({ product }: { product: Product }) {
                     </div>
                     <span className="text-neutral-500 font-bold group-hover:translate-x-0.5 transition">→</span>
                   </a>
-
-                  <a
-                    href="/support"
-                    className="w-full flex items-center justify-between p-3 rounded-lg bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-800 transition group"
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-neutral-900">Support Knowledgebase</div>
-                      <div className="text-[11px] text-neutral-600">Troubleshooting FAQs</div>
-                    </div>
-                    <span className="text-neutral-500 font-bold group-hover:translate-x-0.5 transition">→</span>
-                  </a>
                 </div>
               </div>
 
               {/* Manual QR / Asset Code Search Card */}
               <div className="no-print bg-white border border-neutral-200/80 rounded-xl shadow-sm p-6">
-                <h4 className="text-sm font-bold text-neutral-900 mb-1">Manual Asset Lookup</h4>
+                <h4 className="text-sm font-bold text-neutral-900 mb-1">Manual Scanning</h4>
                 <p className="text-xs text-neutral-600 mb-3">
-                  If the QR code sticker is damaged, enter the machine code below.
+                  If the QR code is NOT scannable for any reason, enter the QR Number below
                 </p>
                 <form onSubmit={handleManualLookup} className="flex gap-2">
                   <input
                     type="text"
-                    placeholder="Enter QR / Machine Code..."
+                    placeholder="Enter QR Number"
                     value={manualQuery}
                     onChange={(e) => setManualQuery(e.target.value)}
                     className="flex-1 bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -513,10 +468,10 @@ function PublicProductInner({ product }: { product: Product }) {
 
         {/* 5. In-Flow Discrete Bottom Disclaimer (Not Floating, Not Highlighted) */}
         <div className="mt-12 p-4 sm:p-5 rounded-lg bg-neutral-100 border border-neutral-200 text-neutral-600 text-xs leading-relaxed">
-          <span className="font-semibold text-neutral-700">Disclaimer:</span> The technical and operational data presented above is synchronized with the official GLOBAL Railway Asset Verification Registry. If you notice any discrepancy or require further technical clarification, please contact{" "}
-          <a href="tel:+911145678900" className="text-blue-600 font-medium underline">
-            GLOBAL Technical Support
-          </a>.
+          These records are updated manually and we can make mistakes too! If you find any discrepancy, kindly email us :{" "}
+          <a href="mailto:inspection@indiaglobalgroup.com" className="text-blue-600 font-medium underline">
+            inspection@indiaglobalgroup.com
+          </a>
         </div>
       </div>
 
@@ -601,103 +556,6 @@ function PublicProductInner({ product }: { product: Product }) {
         </div>
       )}
 
-      {/* Service Request Modal */}
-      {showServiceModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-100 mb-4">
-              <h3 className="text-base font-bold text-neutral-900">Register Service / Breakdown Ticket</h3>
-              <button
-                onClick={() => setShowServiceModal(false)}
-                className="text-neutral-400 hover:text-neutral-700 text-xl font-bold"
-              >
-                ×
-              </button>
-            </div>
-
-            {serviceSubmitted ? (
-              <div className="text-center py-6 space-y-2">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-xl font-bold">
-                  ✓
-                </div>
-                <h4 className="text-base font-bold text-neutral-900">Service Ticket Logged</h4>
-                <p className="text-xs text-neutral-600">
-                  Ticket ID: <strong>SR-2026-{(Math.random() * 90000 + 10000).toFixed(0)}</strong>
-                  <br />
-                  Our engineering team has been alerted for <strong>{product.name}</strong>.
-                </p>
-              </div>
-            ) : (
-              <form onSubmit={handleServiceSubmit} className="space-y-3.5 text-xs">
-                <div className="p-2.5 rounded bg-neutral-50 border border-neutral-200 text-neutral-700">
-                  Asset: <strong>{product.name}</strong> ({product.sku})
-                </div>
-                <div>
-                  <label className="block font-semibold text-neutral-700 mb-1">Engineer / Officer Name *</label>
-                  <input
-                    required
-                    placeholder="e.g. R. K. Sharma (SSE / Sig)"
-                    value={serviceForm.name}
-                    onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
-                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-neutral-700 mb-1">Contact Mobile Number *</label>
-                  <input
-                    required
-                    type="tel"
-                    placeholder="e.g. +91 98765 43210"
-                    value={serviceForm.phone}
-                    onChange={(e) => setServiceForm({ ...serviceForm, phone: e.target.value })}
-                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-neutral-700 mb-1">Issue Category *</label>
-                  <select
-                    value={serviceForm.issueType}
-                    onChange={(e) => setServiceForm({ ...serviceForm, issueType: e.target.value })}
-                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="Preventive Maintenance">Periodic Inspection / Preventive Maintenance</option>
-                    <option value="Boom Breakdown">Boom / Barrier Arm Mechanical Issue</option>
-                    <option value="Drive Motor Fault">Drive Motor & Gearbox Mechanism Fault</option>
-                    <option value="Control Panel / Sensor">Control Panel & Obstacle Sensor Fault</option>
-                    <option value="Locking Failure">Locking & Solenoid Unit Failure</option>
-                    <option value="Other">Other Technical Inquiry</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-neutral-700 mb-1">Issue Observations</label>
-                  <textarea
-                    rows={3}
-                    placeholder="Describe observations, symptoms or required spares..."
-                    value={serviceForm.details}
-                    onChange={(e) => setServiceForm({ ...serviceForm, details: e.target.value })}
-                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowServiceModal(false)}
-                    className="px-4 py-2 rounded-lg border border-neutral-300 text-neutral-700 font-semibold hover:bg-neutral-50 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-semibold transition"
-                  >
-                    Submit Ticket
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </main>
   );
 }

@@ -15,10 +15,13 @@ import {
   componentSet,
   PRODUCT_TYPES,
   RAILWAY_ZONES,
+  divisionsForZone,
   type ServiceRecord,
+  type UnitNumberField,
   formatServiceRecords,
   isCompleteBarrier,
   isComponentType,
+  activeNumberFields,
   isValidIsoDate,
   matchDivision,
   matchProductType,
@@ -390,6 +393,11 @@ export async function validateProduct(
     if (!type)
       throw new Error(`Unknown Type of Product "${input.product_type}". Choose one from the list.`);
     input.product_type = type;
+    // Numbers that do not apply to this type are left blank (units of a Complete ELB keep their machine number).
+    const active = activeNumberFields(type);
+    for (const field of ["machine_no", "pedestal_no", "locking_no", "control_panel_no", "power_pack_no"] as const) {
+      if (!active.includes(field) && !(field === "machine_no" && input.elb_type)) input[field] = "";
+    }
   }
 
   if (input.zone) {
@@ -497,7 +505,13 @@ export function expandRecords(p: ProductInput): ProductInput[] {
     throw new Error("A Complete ELB has 2 Locking Units. Enter at most two Locking Numbers, separated by a comma.");
   const packs = splitUnitNumbers(p.power_pack_no);
   if (packs.length > 2) throw new Error("A Hydraulic Lifting Barrier has 2 Power Packs. Enter at most two Power Pack Numbers.");
-  const numbers = { "Power Pack Unit": packs, "Pedestal Unit": pedestals, "Locking Unit": lockings, "Control Panel Unit": [p.control_panel_no] };
+  const byField: Record<UnitNumberField, string[]> = {
+    machine_no: [],
+    power_pack_no: packs,
+    pedestal_no: pedestals,
+    locking_no: lockings,
+    control_panel_no: [p.control_panel_no],
+  };
   return componentSet(p.product_type).map(({ type, index }) => ({
     ...p,
     product_type: type,
@@ -507,7 +521,7 @@ export function expandRecords(p: ProductInput): ProductInput[] {
     locking_no: "",
     control_panel_no: "",
     power_pack_no: "",
-    [COMPONENT_NUMBER_FIELD[type]]: numbers[type][index] ?? "",
+    [COMPONENT_NUMBER_FIELD[type]]: byField[COMPONENT_NUMBER_FIELD[type]][index] ?? "",
   }));
 }
 
@@ -693,6 +707,41 @@ export async function getImport(id: string) {
   );
 }
 
+/** Permanently deletes records (their QR codes stop working). Returns how many were deleted. */
+export async function deleteProducts(ids: unknown): Promise<number> {
+  const list = Array.isArray(ids) ? ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  if (!list.length) throw new Error("Choose at least one record to delete.");
+  if (list.length > 1000) throw new Error("Delete at most 1,000 records at a time.");
+  let deleted = 0;
+  for (const id of list) {
+    const row = await queryOne<{ id: number }>("DELETE FROM products WHERE id=$1 RETURNING id", [id]);
+    if (row) deleted++;
+  }
+  return deleted;
+}
+
+/**
+ * Permanently deletes every record, or every record of one folder ("none" = not in a folder).
+ * The caller must pass the word DELETE as confirmation.
+ */
+export async function deleteAllProducts(folder: unknown, confirmation: unknown): Promise<number> {
+  if (confirmation !== "DELETE") throw new Error("Type DELETE to confirm.");
+  const target = String(folder ?? "");
+  const rows = !target
+    ? await query<{ id: number }>("DELETE FROM products RETURNING id")
+    : target === "none"
+      ? await query<{ id: number }>(
+          "DELETE FROM products WHERE folder_id='' OR NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=products.folder_id) RETURNING id",
+        )
+      : await query<{ id: number }>("DELETE FROM products WHERE folder_id=$1 RETURNING id", [target]);
+  return rows.length;
+}
+
+/** Every record of a folder ("" = all, "none" = not in a folder), oldest first, for bulk QR downloads and label sheets. */
+export async function folderRecords(folder = ""): Promise<Product[]> {
+  return exportProducts(folder);
+}
+
 export async function setProductActive(id: number, active: boolean) {
   return execute("UPDATE products SET active=$1, updated_at=NOW() WHERE id=$2", [active ? 1 : 0, id]);
 }
@@ -727,6 +776,7 @@ export const MASTER_HEADERS = [
   "Pedestal No.",
   "Locking No.",
   "Control Panel No.",
+  "Power Pack No.",
   "Zonal Railway",
   "Division",
   "Nearby Station",
@@ -736,7 +786,6 @@ export const MASTER_HEADERS = [
   "Date of Commissioning",
   "Date of Warranty Expiry",
   "Service Record",
-  "Power Pack No.",
 ] as const;
 
 /** Extra columns in exports; ignored when the file is imported again. */
@@ -1021,6 +1070,7 @@ function exportRow(p: Product, origin: string): string[] {
     p.pedestal_no,
     p.locking_no,
     p.control_panel_no,
+    p.power_pack_no,
     p.zone,
     p.division,
     p.station_details,
@@ -1030,7 +1080,6 @@ function exportRow(p: Product, origin: string): string[] {
     p.date_of_commissioning,
     p.date_of_warranty_expiry,
     formatServiceRecords(p.service_records),
-    p.power_pack_no,
     p.sku,
     p.under_warranty,
     p.product_type ? p.elb_type : "",
@@ -1102,24 +1151,28 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
   const ws = wb.addWorksheet("Master Sheet", { views: [{ state: "frozen", ySplit: 1 }] });
   const help = wb.addWorksheet("Instructions");
   const lists = wb.addWorksheet("Lists", { state: "veryHidden" });
+  // One row per Master Sheet row with the divisions of the zone chosen in that row. Each Division
+  // cell's dropdown points at its own row here: plain ranges work in Excel, Google Sheets and LibreOffice,
+  // unlike INDIRECT-based lists, which Google Sheets cannot evaluate.
+  const choices = wb.addWorksheet("Division Choices", { state: "veryHidden" });
+  // Recalculate the helper formulas when the file is opened.
+  wb.calcProperties.fullCalcOnLoad = true;
 
   // --- Hidden lists used by the dropdowns ---
   lists.getCell("A1").value = "Type of Product";
   PRODUCT_TYPES.forEach((t, i) => (lists.getCell(i + 2, 1).value = t));
   lists.getCell("B1").value = "Zonal Railway";
-  lists.getCell("C1").value = "Division list";
+  // Divisions table: one column per zone (same order as column B), starting at column E.
   RAILWAY_ZONES.forEach((z, i) => {
-    const name = `DIV_${z.code.toUpperCase()}`;
-    const column = lists.getColumn(i + 5);
     lists.getCell(i + 2, 2).value = z.zone;
-    lists.getCell(i + 2, 3).value = name;
-    column.header = z.code;
+    lists.getCell(1, i + 5).value = z.code;
     z.divisions.forEach((d, j) => (lists.getCell(j + 2, i + 5).value = d));
-    wb.definedNames.add(`'Lists'!$${column.letter}$2:$${column.letter}$${z.divisions.length + 1}`, name);
   });
+  const maxDivisions = Math.max(...RAILWAY_ZONES.map((z) => z.divisions.length));
+  const divisionTable = `'Lists'!$E$2:$${lists.getColumn(RAILWAY_ZONES.length + 4).letter}$${maxDivisions + 1}`;
   const typeRange = `'Lists'!$A$2:$A$${PRODUCT_TYPES.length + 1}`;
   const zoneRange = `'Lists'!$B$2:$B$${RAILWAY_ZONES.length + 1}`;
-  const zoneMap = `'Lists'!$B$2:$C$${RAILWAY_ZONES.length + 1}`;
+  const lastChoice = choices.getColumn(maxDivisions).letter;
 
   // --- Columns ---
   const widths: Record<string, number> = {
@@ -1175,6 +1228,15 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
       ...(p ? { result: expiryDate ?? "" } : {}),
     } as ExcelJS.CellFormulaValue;
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } };
+    // The divisions of this row's zone, for this row's Division dropdown.
+    const zoneCell = `'Master Sheet'!$${col("Zonal Railway")}${r}`;
+    const zoneDivisions = p ? divisionsForZone(p.zone) : [];
+    for (let k = 1; k <= maxDivisions; k++) {
+      choices.getCell(r, k).value = {
+        formula: `IF(${zoneCell}="","",IFERROR(INDEX(${divisionTable},${k},MATCH(${zoneCell},${zoneRange},0))&"",""))`,
+        result: zoneDivisions[k - 1] ?? "",
+      } as ExcelJS.CellFormulaValue;
+    }
     if (exporting && p) {
       ws.getCell(`${col("Under Warranty?")}${r}`).value = {
         formula: `IF(${expiry}${r}="","",IF(TODAY()<=${expiry}${r},"Yes","No"))`,
@@ -1198,14 +1260,61 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
   });
   validations.add(range("Type of Product"), list(typeRange, "Type of Product", "Choose a Type of Product from the list."));
   validations.add(range("Zonal Railway"), list(zoneRange, "Zonal Railway", "Choose a Zonal Railway from the list."));
-  validations.add(
-    range("Division"),
-    list(
-      `INDIRECT(VLOOKUP($${col("Zonal Railway")}2,${zoneMap},2,FALSE))`,
-      "Division",
-      "Choose the Zonal Railway first, then a Division of that zone.",
-    ),
-  );
+  for (let r = 2; r <= lastRow; r++) {
+    validations.add(
+      `${col("Division")}${r}`,
+      list(
+        `'Division Choices'!$A$${r}:$${lastChoice}$${r}`,
+        "Division",
+        "Choose the Zonal Railway first, then a Division of that zone.",
+      ),
+    );
+  }
+  // Unit numbers depend on the Type of Product: only the numbers of the chosen type can be entered, the
+  // others stay blank (and are shaded grey). The importer also ignores numbers that do not apply.
+  const typeCell = `$${col("Type of Product")}2`;
+  const completeTypes = PRODUCT_TYPES.filter(isCompleteBarrier);
+  // Complete barriers are recognised as "a type without the word Unit"; all individual units contain it.
+  if (completeTypes.some((t) => /unit/i.test(t)) || PRODUCT_TYPES.some((t) => !isCompleteBarrier(t) && !/unit/i.test(t)))
+    throw new Error("Product type names no longer match the Master Sheet rules.");
+  const numberColumns: [string, UnitNumberField][] = [
+    ["Machine No.", "machine_no"],
+    ["Pedestal No.", "pedestal_no"],
+    ["Locking No.", "locking_no"],
+    ["Control Panel No.", "control_panel_no"],
+    ["Power Pack No.", "power_pack_no"],
+  ];
+  const greyFill = { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb: "FFE5E7EB" } };
+  for (const [h, field] of numberColumns) {
+    const types = PRODUCT_TYPES.filter((t) => activeNumberFields(t).includes(field));
+    const completes = types.filter(isCompleteBarrier);
+    const parts =
+      completes.length === completeTypes.length
+        ? [`AND(${typeCell}<>"",ISERROR(SEARCH("Unit",${typeCell})))`]
+        : completes.map((t) => `${typeCell}="${t}"`);
+    parts.push(...types.filter((t) => !isCompleteBarrier(t)).map((t) => `${typeCell}="${t}"`));
+    // Exported units of a Complete ELB keep the machine number of their barrier.
+    if (field === "machine_no" && headers.includes("ELB Model")) parts.push(`$${col("ELB Model")}2<>""`);
+    const allowed = `OR(${parts.join(",")})`;
+    validations.add(range(h), {
+      type: "custom",
+      // With "ignore blank" on, Excel skips the rule while the Type of Product cell is empty.
+      allowBlank: false,
+      formulae: [allowed],
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: h,
+      error: `${h} does not apply to the chosen Type of Product. Choose the Type of Product first; leave this cell blank if it is grey.`,
+    });
+    ws.addConditionalFormatting({
+      ref: range(h),
+      rules: [{ type: "expression", priority: 1, formulae: [`NOT(${allowed})`], style: { fill: greyFill } }],
+    });
+  }
+  ws.addConditionalFormatting({
+    ref: range("Division"),
+    rules: [{ type: "expression", priority: 1, formulae: [`$${col("Zonal Railway")}2=""`], style: { fill: greyFill } }],
+  });
   for (const h of ["Date of Supply", "Date of Installation", "Date of Commissioning"]) {
     validations.add(range(h), {
       type: "date",
@@ -1231,6 +1340,7 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
     "• A Complete ELB (any of the five ELB models) creates 5 QR codes: 1 Control Panel Unit, 2 Locking Units and 2 Pedestal Units.",
     "   For a Complete ELB, enter both Pedestal Numbers in one cell separated by a comma (e.g. PED-01, PED-02), and the same for Locking Numbers.",
     "• Pedestal Unit, Locking Unit and Control Panel Unit need only their own number.",
+    "• Choose the Type of Product first. Number cells that do not apply to that type turn grey and cannot be filled; leave them blank. A grey Division cell means the Zonal Railway is not chosen yet.",
     "• Enter dates as DD-MM-YYYY (e.g. 15-01-2025).",
     "• Date of Warranty Expiry is calculated: 2 years from the Date of Supply or 1 year from the Date of Installation, whichever is earlier.",
     "• Service Record: one service entry per line in the cell (press Alt+Enter for a new line), e.g. 15-06-2025 - Annual maintenance done.",

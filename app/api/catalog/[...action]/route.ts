@@ -10,9 +10,12 @@ import {
   categories,
   createProducts,
   deleteCategory,
+  deleteAllProducts,
   deleteFolder,
+  deleteProducts,
   exportCsv,
   exportXlsx,
+  folderRecords,
   folders,
   getImport,
   getImports,
@@ -31,6 +34,7 @@ import QRCode from "qrcode";
 import { qrToPlt } from "@/lib/qr-plt";
 import { getImage, saveImage } from "@/lib/catalog-images";
 import { randomUUID } from "node:crypto";
+import { createZip } from "@/lib/zip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -160,6 +164,52 @@ async function get(request: NextRequest, { params }: Context) {
     });
   }
 
+  // All records of a folder, for the printable label sheet.
+  if (action === "records") {
+    const products = await folderRecords(q.get("folder") || "");
+    return json({
+      products: products.map((p) => ({
+        id: p.id,
+        public_id: p.public_id,
+        sku: p.sku,
+        name: p.name,
+        elb_type: p.elb_type,
+        machine_no: p.machine_no,
+        zone: p.zone,
+        division: p.division,
+        station_details: p.station_details,
+        active: p.active,
+      })),
+    });
+  }
+
+  // Every QR code of a folder as PNG files in one ZIP.
+  if (action === "qr-zip") {
+    const folder = q.get("folder") || "";
+    const products = await folderRecords(folder);
+    if (!products.length) return json({ error: "There are no QR codes to download here." }, 404);
+    if (products.length > 2000) return json({ error: "Download at most 2,000 QR codes at a time." }, 400);
+    const base = origin.replace(/\/$/, "");
+    const used = new Set<string>();
+    const entries = [];
+    for (const p of products) {
+      const label = [p.sku || p.serial, p.name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, "-");
+      let name = `${label}.png`;
+      for (let n = 2; used.has(name); n++) name = `${label} (${n}).png`;
+      used.add(name);
+      const png = await QRCode.toBuffer(`${base}/p/${p.public_id}`, { width: 600, margin: 4, errorCorrectionLevel: "M" });
+      entries.push({ name, data: new Uint8Array(png) });
+    }
+    const fileName = (q.get("name") || "QR-codes").replace(/[^\w .-]+/g, "-").slice(0, 80) || "QR-codes";
+    return new Response(new Uint8Array(createZip(entries)), {
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${fileName}.zip"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
     if (action === "import" && id) {
     const row = await getImport(id);
     return row
@@ -271,6 +321,12 @@ export async function POST(request: NextRequest, { params }: Context) {
       if (body.id) return json({ id: await saveProduct(body, Number(body.id)) });
       // A Complete ELB creates five records, one per QR code.
       return json({ ids: await createProducts(body) });
+    }
+    if (action === "delete") {
+      return json({ deleted: await deleteProducts(body.ids) });
+    }
+    if (action === "delete-all") {
+      return json({ deleted: await deleteAllProducts(body.folderId, body.confirm) });
     }
     if (action === "status") {
       await setProductActive(body.id, Boolean(body.active));

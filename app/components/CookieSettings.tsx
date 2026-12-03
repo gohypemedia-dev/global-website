@@ -1,24 +1,30 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 export const COOKIE_KEY = "global-cookie-preferences-v1";
 export function mapsAllowed() {
   try { return JSON.parse(localStorage.getItem(COOKIE_KEY) || "null")?.maps === true; } catch { return false; }
 }
+/** Pages opened straight from a QR scan (and the admin) never show the prompt by themselves: they use essential cookies only. */
+const NO_AUTO_PROMPT = /^\/(p|scan-qr-code|admin)(\/|$)/;
+
 export function openCookieSettings() { window.dispatchEvent(new Event("open-cookie-settings")); }
 
 export default function CookieSettings() {
   const [open, setOpen] = useState(false);
   const [preferences, setPreferences] = useState(false);
   const [maps, setMaps] = useState(false);
+  const pathname = usePathname() || "";
+  const autoPrompt = !NO_AUTO_PROMPT.test(pathname);
   useEffect(() => {
-    try { setOpen(!localStorage.getItem(COOKIE_KEY)); } catch { setOpen(true); }
+    try { setOpen(autoPrompt && !localStorage.getItem(COOKIE_KEY)); } catch { setOpen(autoPrompt); }
     setMaps(mapsAllowed());
     const show = () => { setMaps(mapsAllowed()); setPreferences(true); setOpen(true); };
     window.addEventListener("open-cookie-settings", show);
     return () => window.removeEventListener("open-cookie-settings", show);
-  }, []);
+  }, [autoPrompt]);
   function save(allow: boolean) {
     try { localStorage.setItem(COOKIE_KEY, JSON.stringify({ maps: allow })); } catch { /* Preferences remain essential-only if storage is unavailable. */ }
     window.dispatchEvent(new Event("cookie-preferences-changed"));

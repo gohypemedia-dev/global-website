@@ -86,12 +86,16 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   assert.equal(hydraulicIds.length, 7);
   const hydraulic = (await listProducts("HYD-TEST")).products;
   assert.deepEqual(hydraulic.map(p => p.product_type).sort(), [
-    "Control Panel Unit", "Locking Unit", "Locking Unit", "Pedestal Unit", "Pedestal Unit", "Power Pack Unit", "Power Pack Unit",
+    "HLB Control Panel Unit", "HLB Locking Unit", "HLB Locking Unit", "HLB Pedestal Unit", "HLB Pedestal Unit", "HLB Power Pack Unit", "HLB Power Pack Unit",
   ]);
   assert.equal(new Set(hydraulic.map(p => p.sku)).size, 7);
   assert.deepEqual(hydraulic.filter(p => p.power_pack_no).map(p => p.power_pack_no).sort(), ["PACK-1", "PACK-2"]);
   assert.ok(hydraulic.every(p => p.elb_type === "Hydraulic Lifting Barrier"));
   await assert.rejects(createProducts({ product_type: "Hydraulic Lifting Barrier", power_pack_no: "A,B,C" }), /at most two Power Pack/);
+  // Numbers that do not apply to the type are left blank.
+  await createProducts({ product_type: "Locking Unit", locking_no: "LOCK-ONLY-1", pedestal_no: "PX-1", power_pack_no: "PPX-1", machine_no: "MX-1" });
+  const lockOnly = (await listProducts("LOCK-ONLY-1")).products[0];
+  assert.deepEqual([lockOnly.locking_no, lockOnly.pedestal_no, lockOnly.power_pack_no, lockOnly.machine_no], ["LOCK-ONLY-1", "", "", ""]);
   const packId = hydraulic.find(p => p.power_pack_no === "PACK-1")!.id;
   await saveProduct({ ...hydraulic.find(p => p.id === packId)!, power_pack_no: "PACK-UPDATED" }, packId);
   assert.equal((await listProducts("PACK-UPDATED")).products[0].power_pack_no, "PACK-UPDATED");
@@ -228,7 +232,31 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   // The template has dropdowns and no data rows.
   const tpl = (await template("products", "xlsx")) as Buffer;
   const tplBook = xlsx.read(tpl, { type: "buffer" });
-  assert.deepEqual(tplBook.SheetNames, ["Master Sheet", "Instructions", "Lists"]);
+  assert.deepEqual(tplBook.SheetNames, ["Master Sheet", "Instructions", "Lists", "Division Choices"]);
+  // The Division dropdown of each row is a plain range (works in Excel and Google Sheets), not INDIRECT.
+  {
+    const ExcelJS = (await import("exceljs")).default;
+    const book = new ExcelJS.Workbook();
+    // exceljs declares its own Buffer type; the Node Buffer is what it reads at runtime.
+    await book.xlsx.load(tpl as unknown as Parameters<typeof book.xlsx.load>[0]);
+    const master = book.getWorksheet("Master Sheet")!;
+    const choicesSheet = book.getWorksheet("Division Choices")!;
+    const last = choicesSheet.getRow(2).cellCount;
+    const letter = choicesSheet.getColumn(last).letter;
+    assert.deepEqual(master.getCell("H2").dataValidation.formulae, [`'Division Choices'!$A$2:$${letter}$2`]);
+    assert.deepEqual(master.getCell("H57").dataValidation.formulae, [`'Division Choices'!$A$57:$${letter}$57`]);
+    assert.ok(!JSON.stringify(master.getCell("H2").dataValidation).includes("INDIRECT"));
+    const helper = (choicesSheet.getCell("A2").value as { formula: string }).formula;
+    assert.match(helper, /^IF\('Master Sheet'!\$G2="",""/);
+    assert.match(helper, /INDEX\('Lists'!\$E\$2:/);
+    // Power Pack No. follows Control Panel No., and unit numbers only accept the chosen type's numbers.
+    assert.equal(master.getCell("E1").value, "Control Panel No.");
+    assert.equal(master.getCell("F1").value, "Power Pack No.");
+    const pp = master.getCell("F2").dataValidation;
+    assert.equal(pp.type, "custom");
+    assert.deepEqual(pp.formulae, ['OR($B2="Hydraulic Lifting Barrier",$B2="HLB Power Pack Unit")']);
+    assert.match(String(master.getCell("C2").dataValidation.formulae[0]), /\$B2="HLB Pedestal Unit"/);
+  }
   assert.deepEqual(xlsx.utils.sheet_to_json<string[]>(tplBook.Sheets["Master Sheet"], { header: 1 })[0], [
     ...catalog.MASTER_HEADERS,
   ]);
@@ -237,12 +265,12 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   // Import: Excel dates as serial numbers and text, a Complete ELB row, duplicates and invalid rows.
   const sheet = xlsx.utils.aoa_to_sheet([
     [...catalog.MASTER_HEADERS],
-    ["MCH-2", "ELB 24 V DC With Hand Generator", "P-21, P-22", "L-21, L-22", "C-21", "Central Railway (CR)", "Pune", "Lonavala", "v2", 45672, "15/02/2025", "", "", "10-03-2025 - Installed and tested\nGeneral check"],
-    ["", "Locking Unit", "", "L-99", "", "WR", "Vadodara", "", "", "2025-01-15", "", "", "", ""],
-    ["", "Locking Unit", "", "L-99", "", "WR", "Vadodara", "", "", "", "", "", "", ""],
-    ["MCH-1", "ELB 110 V AC", "", "", "", "", "", "", "", "", "", "", "", ""],
-    ["", "Control Panel Unit", "", "", "C-5", "Northern Railway (NR)", "Pune", "", "", "", "", "", "", ""],
-    ["", "Control Panel Unit", "", "", "C-6", "", "", "", "", "32/13/2025", "", "", "", ""],
+    ["MCH-2", "ELB 24 V DC With Hand Generator", "P-21, P-22", "L-21, L-22", "C-21", "", "Central Railway (CR)", "Pune", "Lonavala", "v2", 45672, "15/02/2025", "", "", "10-03-2025 - Installed and tested\nGeneral check"],
+    ["", "Locking Unit", "", "L-99", "", "", "WR", "Vadodara", "", "", "2025-01-15", "", "", "", ""],
+    ["", "Locking Unit", "", "L-99", "", "", "WR", "Vadodara", "", "", "", "", "", "", ""],
+    ["MCH-1", "ELB 110 V AC", "", "", "", "", "", "", "", "", "", "", "", "", ""],
+    ["", "Control Panel Unit", "", "", "C-5", "", "Northern Railway (NR)", "Pune", "", "", "", "", "", "", ""],
+    ["", "Control Panel Unit", "", "", "C-6", "", "", "", "", "", "32/13/2025", "", "", "", ""],
   ]);
   const book = xlsx.utils.book_new();
   xlsx.utils.book_append_sheet(book, sheet, "Master Sheet");
@@ -281,7 +309,7 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   const again = await importSpreadsheet(exported, "products", false, true);
   assert.equal(again.rows.filter((r) => r.status === "new").length, 0);
   const csv = await exportCsv("products", "http://localhost:3000");
-  assert.ok(csv.startsWith("Machine No.,Type of Product,Pedestal No.,Locking No.,Control Panel No.,Zonal Railway,Division"));
+  assert.ok(csv.startsWith("Machine No.,Type of Product,Pedestal No.,Locking No.,Control Panel No.,Power Pack No.,Zonal Railway,Division"));
   assert.ok(csv.includes("ELB 24 V DC With Hand Generator"));
 
   // Folders: records and their QR codes are created inside a folder, listed by folder and moved between folders.
@@ -329,4 +357,33 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   const folderCsv = Papa.parse<Record<string, string>>(await exportCsv("products", "http://x", siteA), { header: true }).data;
   assert.equal(folderCsv.length, 4); // 3 ELB units left in Site A + 1 imported
   assert.ok(folderCsv.every((r) => r.Folder === "Site A"));
+
+  // Separate HLB unit types: a single HLB unit is never stored as an ELB unit.
+  const { matchProductType } = await import("../lib/railway");
+  assert.equal(matchProductType("Power Pack Unit"), "HLB Power Pack Unit");
+  const [hlbPedestal] = await createProducts({ product_type: "HLB Pedestal Unit", pedestal_no: "SAME-1" });
+  const [elbPedestal] = await createProducts({ product_type: "Pedestal Unit", pedestal_no: "SAME-1" });
+  const same = (await listProducts("SAME-1")).products;
+  assert.deepEqual(same.map((p) => p.product_type).sort(), ["HLB Pedestal Unit", "Pedestal Unit"]);
+
+  // Deleting: single records, then everything in one folder (only with the typed confirmation).
+  assert.equal(await catalog.deleteProducts([hlbPedestal, elbPedestal, 999999]), 2);
+  assert.equal((await listProducts("SAME-1")).total, 0);
+  await assert.rejects(catalog.deleteAllProducts(siteA, "yes"), /Type DELETE/);
+  const inSiteA = (await listProducts("", "", "", 1, 20, siteA)).total;
+  const everything = (await listProducts()).total;
+  assert.equal(await catalog.deleteAllProducts(siteA, "DELETE"), inSiteA);
+  assert.equal((await listProducts()).total, everything - inSiteA);
+  assert.deepEqual((await catalog.folders()).folders.map((f) => [f.name, f.count]), [["Site A", 0]]);
+
+  // Bulk QR download: a valid ZIP with one stored file per entry.
+  const { createZip } = await import("../lib/zip");
+  const zip = createZip([
+    { name: "a.png", data: new Uint8Array([1, 2, 3]) },
+    { name: "b.png", data: new Uint8Array([4]) },
+  ]);
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+  assert.equal(zip.readUInt16LE(zip.length - 12), 2);
+  assert.equal(zip.readUInt32LE(14), 0x55bc801d); // CRC-32 of [1, 2, 3]
 });

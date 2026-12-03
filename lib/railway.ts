@@ -128,7 +128,13 @@ export const ELB_MODELS = [
 ] as const;
 
 export const HYDRAULIC_BARRIER = "Hydraulic Lifting Barrier";
-export const COMPONENT_TYPES = ["Pedestal Unit", "Locking Unit", "Control Panel Unit", "Power Pack Unit"] as const;
+/** Individual units of an Electric Lifting Barrier (ELB). */
+export const ELB_UNIT_TYPES = ["Pedestal Unit", "Locking Unit", "Control Panel Unit"] as const;
+/** Individual units of a Hydraulic Lifting Barrier (HLB): kept as their own types so they are never mixed with ELB units. */
+export const HLB_UNIT_TYPES = ["HLB Pedestal Unit", "HLB Locking Unit", "HLB Control Panel Unit", "HLB Power Pack Unit"] as const;
+export const COMPONENT_TYPES = [...ELB_UNIT_TYPES, ...HLB_UNIT_TYPES] as const;
+export type ComponentType = (typeof COMPONENT_TYPES)[number];
+export const isHlbType = (type: string) => type === HYDRAULIC_BARRIER || (HLB_UNIT_TYPES as readonly string[]).includes(type);
 
 /** Complete barriers and standalone components available in the registry. */
 export const PRODUCT_TYPES: string[] = [...ELB_MODELS, HYDRAULIC_BARRIER, ...COMPONENT_TYPES];
@@ -136,15 +142,18 @@ export const PRODUCT_TYPES: string[] = [...ELB_MODELS, HYDRAULIC_BARRIER, ...COM
 export type UnitNumberField = "machine_no" | "pedestal_no" | "locking_no" | "control_panel_no" | "power_pack_no";
 
 /** The unit number that identifies each component type. */
-export const COMPONENT_NUMBER_FIELD: Record<(typeof COMPONENT_TYPES)[number], UnitNumberField> = {
+export const COMPONENT_NUMBER_FIELD: Record<ComponentType, UnitNumberField> = {
   "Pedestal Unit": "pedestal_no",
   "Locking Unit": "locking_no",
   "Control Panel Unit": "control_panel_no",
-  "Power Pack Unit": "power_pack_no",
+  "HLB Pedestal Unit": "pedestal_no",
+  "HLB Locking Unit": "locking_no",
+  "HLB Control Panel Unit": "control_panel_no",
+  "HLB Power Pack Unit": "power_pack_no",
 };
 
 /** A Complete ELB is supplied as 1 Control Panel, 2 Locking Units and 2 Pedestal Units: five QR codes. */
-export const ELB_SET: { type: (typeof COMPONENT_TYPES)[number]; index: number }[] = [
+export const ELB_SET: { type: ComponentType; index: number }[] = [
   { type: "Control Panel Unit", index: 0 },
   { type: "Locking Unit", index: 0 },
   { type: "Locking Unit", index: 1 },
@@ -152,18 +161,29 @@ export const ELB_SET: { type: (typeof COMPONENT_TYPES)[number]; index: number }[
   { type: "Pedestal Unit", index: 1 },
 ];
 
-export const componentSet = (type: string) => type === HYDRAULIC_BARRIER
-  ? [...ELB_SET, { type: "Power Pack Unit" as const, index: 0 }, { type: "Power Pack Unit" as const, index: 1 }]
-  : ELB_SET;
+/** A Hydraulic Lifting Barrier is supplied as 1 Control Panel, 2 Locking, 2 Pedestal and 2 Power Pack Units: seven QR codes. */
+export const HLB_SET: { type: ComponentType; index: number }[] = [
+  { type: "HLB Control Panel Unit", index: 0 },
+  { type: "HLB Locking Unit", index: 0 },
+  { type: "HLB Locking Unit", index: 1 },
+  { type: "HLB Pedestal Unit", index: 0 },
+  { type: "HLB Pedestal Unit", index: 1 },
+  { type: "HLB Power Pack Unit", index: 0 },
+  { type: "HLB Power Pack Unit", index: 1 },
+];
+
+export const componentSet = (type: string) => (type === HYDRAULIC_BARRIER ? HLB_SET : ELB_SET);
 export const isCompleteBarrier = (type: string) => type === HYDRAULIC_BARRIER || isCompleteElb(type);
 
 export const isCompleteElb = (type: string) => (ELB_MODELS as readonly string[]).includes(type);
-export const isComponentType = (type: string): type is (typeof COMPONENT_TYPES)[number] =>
+export const isComponentType = (type: string): type is ComponentType =>
   (COMPONENT_TYPES as readonly string[]).includes(type);
 
 export function matchProductType(input: unknown): string {
   const value = clean(input).replace(/\s+/g, "");
   if (!value) return "";
+  // "Power Pack Unit" was the earlier name of the HLB Power Pack Unit.
+  if (value === "powerpackunit") return "HLB Power Pack Unit";
   return PRODUCT_TYPES.find((t) => clean(t).replace(/\s+/g, "") === value) ?? "";
 }
 

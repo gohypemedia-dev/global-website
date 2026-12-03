@@ -12,8 +12,9 @@ import type {
   TechnicalNote,
 } from "@/lib/catalog";
 import {
-  COMPONENT_TYPES,
   ELB_MODELS,
+  ELB_UNIT_TYPES,
+  HLB_UNIT_TYPES,
   HYDRAULIC_BARRIER,
   componentSet,
   PRODUCT_TYPES,
@@ -46,7 +47,7 @@ type Data = {
   imports: { id: string; kind: string; created_at: string }[];
 };
 
-type Editing = ProductInput & { id?: number; sku?: string };
+type Editing = ProductInput & { id?: number; sku?: string; /** QR number of the record this one was cloned from. */ cloneOf?: string };
 
 const emptyProduct: ProductInput = {
   name: "",
@@ -172,6 +173,29 @@ function FolderIcon() {
   );
 }
 
+/** Small line icons used in buttons. */
+const GLYPHS = {
+  eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+  edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
+  copy: "M8 8h12v12H8zM4 16V4h12",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  download: "M12 3v12m-5-5 5 5 5-5M4 19h16",
+  print: "M6 9V3h12v6M6 17H3v-7h18v7h-3M6 14h12v7H6z",
+  plus: "M12 5v14M5 12h14",
+  search: "m20 20-4.5-4.5M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z",
+  upload: "M12 21V9m-5 5 5-5 5 5M4 5h16",
+  sheet: "M5 3h10l4 4v14H5zM9 12h6M9 16h6M9 8h2",
+  move: "M3 7h6l2 2h10v10H3zM12 14h6m-2-2 2 2-2 2",
+} as const;
+
+function Glyph({ name, size = 16 }: { name: keyof typeof GLYPHS; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={GLYPHS[name]} />
+    </svg>
+  );
+}
+
 /** Folder filter values: "" = every record, "none" = records not in a folder, otherwise a folder id. */
 const ALL_RECORDS = "";
 const UNFILED = "none";
@@ -197,6 +221,9 @@ export default function CatalogAdmin() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
+  // "Delete all" confirmation: folder "" = every record, "none" = not in a folder.
+  const [danger, setDanger] = useState<{ folderId: string; label: string; count: number } | null>(null);
+  const [dangerText, setDangerText] = useState("");
 
   // Import / Export
   const [kind, setKind] = useState("products");
@@ -308,6 +335,62 @@ export default function CatalogAdmin() {
     });
   }
 
+  /** Opens the form pre-filled with a copy of a record. Saving creates a new record with its own QR code. */
+  function cloneProduct(p: Product) {
+    setError("");
+    setSelected(null);
+    setEditing({
+      ...emptyProduct,
+      ...p,
+      id: undefined,
+      sku: undefined,
+      cloneOf: p.sku,
+      images: [...p.images],
+      service_records: p.service_records.map((r) => ({ ...r })),
+      technical_notes: p.technical_notes.map((n) => ({ ...n, images: [...n.images] })),
+    });
+  }
+
+  function deleteRecords(ids: number[], what: string) {
+    if (!ids.length) return;
+    if (
+      !window.confirm(
+        `Permanently delete ${what}? ${ids.length === 1 ? "Its QR code" : "Their QR codes"} will stop working. This cannot be undone.`,
+      )
+    )
+      return;
+    action(async () => {
+      const { deleted } = await api("delete", { ids });
+      setPicked((prev) => prev.filter((id) => !ids.includes(id)));
+      setSelected(null);
+      await load();
+      setNotice(`${deleted} record${deleted === 1 ? "" : "s"} deleted.`);
+    });
+  }
+
+  const folderCount = (id: string | null) =>
+    id === null || id === ALL_RECORDS
+      ? data?.stats.products ?? 0
+      : id === UNFILED
+        ? data?.unfiled ?? 0
+        : data?.folders.find((f) => f.id === id)?.count ?? 0;
+
+  const qrZipHref = (id: string | null) =>
+    `/api/catalog/qr-zip?folder=${encodeURIComponent(id ?? "")}&name=${encodeURIComponent(`QR codes - ${folderName(id) || "All records"}`)}`;
+  const labelsHref = (id: string | null) => `/admin/labels?folder=${encodeURIComponent(id ?? "")}`;
+  const exportHref = (id: string | null) =>
+    `/api/catalog/export?kind=products&format=xlsx&folder=${encodeURIComponent(id ?? "")}`;
+
+  /** Jumps to every record with a search, from the search box in the top bar. */
+  function globalSearch(term: string) {
+    setSection("Products");
+    setFolder(ALL_RECORDS);
+    setStatus("");
+    setPage(1);
+    setPicked([]);
+    setQuery(term);
+  }
+
   // Divisions of the zone chosen in the form (the dropdown lists only these).
   const availableDivisions = useMemo(() => divisionsForZone(editing?.zone || ""), [editing?.zone]);
 
@@ -386,7 +469,9 @@ export default function CatalogAdmin() {
       setNotice(
         editing.id
           ? "Equipment record updated."
-          : created > 1
+          : editing.cloneOf && created === 1
+            ? `Copy saved${where} as a new record with its own QR code.`
+            : created > 1
             ? `Barrier added${where}: ${created} component records and QR codes created.`
             : `Equipment added${where}. Its QR code has been generated.`,
       );
@@ -548,7 +633,7 @@ export default function CatalogAdmin() {
 
   const subtitles: Record<Section, string> = {
     Dashboard: "A clear view of your railway equipment registry.",
-    Products: "Manage the information behind every ELB unit scan.",
+    Products: "Keep equipment and QR codes organised in folders. Open a folder to add, clone, move, download or delete records.",
     "Zones & Divisions": `The ${RAILWAY_ZONES.length} Zonal Railways and their divisions used in every dropdown and in the Excel template.`,
     "QR codes": "Permanent links. Ready for your equipment labels.",
     "Import / Export":
@@ -660,9 +745,33 @@ export default function CatalogAdmin() {
                 </span>
               </td>
               <td>
-                <button className="text-button" onClick={() => setSelected(p)}>
-                  View ↗
-                </button>
+                <div className="row-actions">
+                  <button className="icon-button" title="View record" aria-label={`View ${p.name} ${p.sku}`} onClick={() => setSelected(p)}>
+                    <Glyph name="eye" />
+                  </button>
+                  {!recent && (
+                    <>
+                      <button className="icon-button" title="Edit" aria-label={`Edit ${p.name} ${p.sku}`} onClick={() => setEditing(p)}>
+                        <Glyph name="edit" />
+                      </button>
+                      <button className="icon-button" title="Clone (copy and modify)" aria-label={`Clone ${p.name} ${p.sku}`} onClick={() => cloneProduct(p)}>
+                        <Glyph name="copy" />
+                      </button>
+                      <a className="icon-button" title="Download QR (PNG)" aria-label={`Download QR of ${p.sku}`} href={`/api/catalog/qr/${p.public_id}?download=1`}>
+                        <Glyph name="download" />
+                      </a>
+                      <button
+                        className="icon-button danger"
+                        title="Delete"
+                        aria-label={`Delete ${p.name} ${p.sku}`}
+                        disabled={busy}
+                        onClick={() => deleteRecords([p.id], `${p.name} (${p.sku})`)}
+                      >
+                        <Glyph name="trash" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </td>
             </tr>
           ))}
@@ -715,6 +824,9 @@ export default function CatalogAdmin() {
             Railway Registry<small>Admin workspace</small>
           </div>
         </div>
+        <button className="sidebar-cta" onClick={() => addProduct(section === "Products" && folder && folder !== UNFILED ? folder : "")}>
+          <Glyph name="plus" /> Add equipment
+        </button>
         <span className="nav-caption">Workspace</span>
         <nav aria-label="Registry navigation">
           {nav.map((item) => (
@@ -725,7 +837,7 @@ export default function CatalogAdmin() {
               onClick={() => navigate(item)}
             >
               <Icon name={item} />
-              {item}
+              {item === "Products" ? "Folders & Records" : item}
               {item === "Products" && (
                 <span className="nav-count">{data?.stats.products || 0}</span>
               )}
@@ -770,6 +882,18 @@ export default function CatalogAdmin() {
               <strong>{section}</strong>
             )}
           </span>
+          <form
+            className="top-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const term = String(new FormData(e.currentTarget).get("q") || "").trim();
+              globalSearch(term);
+            }}
+          >
+            <Glyph name="search" />
+            <input name="q" aria-label="Search all records" placeholder="Search any QR number, machine or unit no., station…" />
+          </form>
           <div>
             <span className="admin-badge">ADMIN</span>
             <span className="avatar">A</span>
@@ -793,17 +917,20 @@ export default function CatalogAdmin() {
           <div className="page-heading">
             <div>
               <span className="eyebrow">PRODUCT REGISTRY</span>
-              <h1>{section}</h1>
+              <h1>{section === "Products" ? (folder === null ? "Folders & Records" : folderName(folder)) : section}</h1>
               <p>{subtitles[section]}</p>
             </div>
             <div className="heading-actions">
               {section === "Zones & Divisions" ? null : section === "Products" && folder === null ? (
                 <>
+                  <a className="secondary" download href={exportHref(ALL_RECORDS)}>
+                    <Glyph name="sheet" /> Export Excel
+                  </a>
                   <button className="secondary" onClick={() => openFolder(ALL_RECORDS)}>
                     View all records
                   </button>
                   <button className="primary" onClick={() => setFolderEdit({ name: "", openAfter: true })}>
-                    ＋ New folder
+                    <Glyph name="plus" /> New folder
                   </button>
                 </>
               ) : section === "Products" ? (
@@ -816,10 +943,10 @@ export default function CatalogAdmin() {
                       setImportFolder(target);
                     }}
                   >
-                    ↥ Import into {folder && folder !== UNFILED ? "this folder" : "registry"}
+                    <Glyph name="upload" /> Import into {folder && folder !== UNFILED ? "this folder" : "registry"}
                   </button>
                   <button className="primary" onClick={() => addProduct()}>
-                    ＋ Add Equipment / ELB
+                    <Glyph name="plus" /> Add Equipment
                   </button>
                 </>
               ) : (
@@ -828,10 +955,10 @@ export default function CatalogAdmin() {
                     className="secondary"
                     onClick={() => navigate("Import / Export")}
                   >
-                    ↥ Import Excel / CSV
+                    <Glyph name="upload" /> Import Excel / CSV
                   </button>
                   <button className="primary" onClick={() => addProduct("")}>
-                    ＋ Add Equipment / ELB
+                    <Glyph name="plus" /> Add Equipment
                   </button>
                 </>
               )}
@@ -862,8 +989,8 @@ export default function CatalogAdmin() {
                       ],
                       [
                         "Active QR Codes",
-                        data.stats.products,
-                        "One permanent link per asset",
+                        data.stats.active,
+                        `${data.stats.products - data.stats.active} inactive`,
                         "QR codes",
                       ],
                       [
@@ -883,6 +1010,59 @@ export default function CatalogAdmin() {
                       </div>
                     ))}
                   </div>
+                  <div className="quick-actions">
+                    {[
+                      { icon: "plus" as const, title: "Add equipment", text: "Create a record and its QR code", run: () => addProduct("") },
+                      { icon: "move" as const, title: "New folder", text: "Group QR codes by site or order", run: () => { navigate("Products"); setFolderEdit({ name: "", openAfter: true }); } },
+                      { icon: "upload" as const, title: "Import Excel", text: "Bulk add from the Master Sheet", run: () => navigate("Import / Export") },
+                      { icon: "sheet" as const, title: "Export Excel", text: "Download every record (.xlsx)", href: exportHref(ALL_RECORDS) },
+                    ].map((a) =>
+                      a.href ? (
+                        <a className="quick-action" key={a.title} href={a.href} download>
+                          <span><Glyph name={a.icon} size={18} /></span>
+                          <strong>{a.title}</strong>
+                          <small>{a.text}</small>
+                        </a>
+                      ) : (
+                        <button className="quick-action" key={a.title} onClick={a.run}>
+                          <span><Glyph name={a.icon} size={18} /></span>
+                          <strong>{a.title}</strong>
+                          <small>{a.text}</small>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {data.folders.length > 0 && (
+                    <section className="panel dash-folders">
+                      <div className="panel-heading">
+                        <div>
+                          <h2>Folders</h2>
+                          <p>Jump straight into a folder</p>
+                        </div>
+                        <button className="text-button" onClick={() => navigate("Products")}>
+                          All folders →
+                        </button>
+                      </div>
+                      <div className="dash-folder-list">
+                        {data.folders.slice(0, 8).map((f) => (
+                          <button
+                            key={f.id}
+                            className="dash-folder"
+                            onClick={() => {
+                              navigate("Products");
+                              openFolder(f.id);
+                            }}
+                          >
+                            <span className="folder-icon"><FolderIcon /></span>
+                            <span>
+                              <strong>{f.name}</strong>
+                              <small>{f.count} QR code{f.count === 1 ? "" : "s"}</small>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                   <div className="dashboard-grid">
                     <section className="panel recent-panel">
                       <div className="panel-heading">
@@ -993,6 +1173,11 @@ export default function CatalogAdmin() {
                             <button className="text-button" onClick={() => setFolderEdit({ id: f.id, name: f.name })}>
                               Rename
                             </button>
+                            {f.count > 0 && (
+                              <a className="text-button" href={qrZipHref(f.id)} title="Download every QR code of this folder">
+                                QR ZIP
+                              </a>
+                            )}
                             <button
                               className="text-button danger"
                               disabled={busy || f.count > 0}
@@ -1053,13 +1238,42 @@ export default function CatalogAdmin() {
                           Rename
                         </button>
                       )}
-                      <a
-                        className="secondary"
-                        download
-                        href={`/api/catalog/export?kind=products&format=xlsx&folder=${encodeURIComponent(folder ?? "")}`}
-                      >
-                        ↧ Export {folder === ALL_RECORDS ? "all" : "folder"} (.xlsx)
-                      </a>
+                      <div className="folder-tools">
+                        <a
+                          className={`secondary${folderCount(folder) ? "" : " is-disabled"}`}
+                          href={qrZipHref(folder)}
+                          title="Every QR code here as PNG files in one ZIP"
+                        >
+                          <Glyph name="download" /> Download all QR (ZIP)
+                        </a>
+                        <a
+                          className={`secondary${folderCount(folder) ? "" : " is-disabled"}`}
+                          href={labelsHref(folder)}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Printable label sheet; print it or save as PDF"
+                        >
+                          <Glyph name="print" /> Print labels
+                        </a>
+                        <a className="secondary" download href={exportHref(folder)}>
+                          <Glyph name="sheet" /> Export Excel
+                        </a>
+                        <button
+                          className="secondary danger-outline"
+                          disabled={busy || !folderCount(folder)}
+                          onClick={() => {
+                            setDangerText("");
+                            setNotice("");
+                            setDanger({
+                              folderId: folder ?? "",
+                              label: folder === ALL_RECORDS ? "every record in the registry" : `every record in “${folderName(folder)}”`,
+                              count: folderCount(folder),
+                            });
+                          }}
+                        >
+                          <Glyph name="trash" /> Delete all
+                        </button>
+                      </div>
                     </div>
                   )}
                   {section === "Products" && picked.length > 0 && (
@@ -1084,6 +1298,13 @@ export default function CatalogAdmin() {
                         onClick={() => moveRecords(picked, moveTo === UNFILED ? "" : moveTo)}
                       >
                         Move
+                      </button>
+                      <button
+                        className="secondary danger-outline"
+                        disabled={busy}
+                        onClick={() => deleteRecords(picked, `${picked.length} selected record${picked.length === 1 ? "" : "s"}`)}
+                      >
+                        <Glyph name="trash" /> Delete selected
                       </button>
                       <button className="text-button" onClick={() => setPicked([])}>
                         Clear
@@ -1133,6 +1354,21 @@ export default function CatalogAdmin() {
                     <span>
                       {loading ? "Updating…" : `${data.total} records`}
                     </span>
+                    {section === "QR codes" && (
+                      <>
+                        <a className={`secondary${data.total ? "" : " is-disabled"}`} href={qrZipHref(folder ?? ALL_RECORDS)}>
+                          <Glyph name="download" /> ZIP
+                        </a>
+                        <a
+                          className={`secondary${data.total ? "" : " is-disabled"}`}
+                          href={labelsHref(folder ?? ALL_RECORDS)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Glyph name="print" /> Labels
+                        </a>
+                      </>
+                    )}
                   </div>
                   {section === "Products" ? (
                     productTable()
@@ -1493,6 +1729,28 @@ export default function CatalogAdmin() {
                     </aside>
                   </div>
 
+                  <section className="panel danger-zone">
+                    <div>
+                      <span className="eyebrow">DANGER ZONE</span>
+                      <h2>Delete all records</h2>
+                      <p>
+                        Permanently deletes every equipment record ({data.stats.products}) and its QR code. Folders are kept.
+                        To clear a single folder, open it and use “Delete all”.
+                      </p>
+                    </div>
+                    <button
+                      className="secondary danger-outline"
+                      disabled={busy || !data.stats.products}
+                      onClick={() => {
+                        setDangerText("");
+                            setNotice("");
+                        setDanger({ folderId: ALL_RECORDS, label: "every record in the registry", count: data.stats.products });
+                      }}
+                    >
+                      <Glyph name="trash" /> Delete all records…
+                    </button>
+                  </section>
+
                   {result && (
                     <section className="panel results-panel">
                       <div className="panel-heading">
@@ -1636,7 +1894,7 @@ export default function CatalogAdmin() {
               <div>
                 <span className="eyebrow">EQUIPMENT INFORMATION</span>
                 <h2 id="edit-title">
-                  {editing.id ? "Edit Railway Equipment" : "Add Railway Equipment"}
+                  {editing.id ? "Edit Railway Equipment" : editing.cloneOf ? "Clone Railway Equipment" : "Add Railway Equipment"}
                 </h2>
               </div>
               <button
@@ -1703,15 +1961,22 @@ export default function CatalogAdmin() {
                     </optgroup>
                   )}
                   {!editing.id && <optgroup label="Hydraulic barrier (creates 7 QR codes)"><option value={HYDRAULIC_BARRIER}>{HYDRAULIC_BARRIER}</option></optgroup>}
-                  <optgroup label="Individual units (1 QR code)">
-                    {COMPONENT_TYPES.map((t) => (
+                  <optgroup label="ELB individual units (1 QR code)">
+                    {ELB_UNIT_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="HLB individual units (1 QR code)">
+                    {HLB_UNIT_TYPES.map((t) => (
                       <option key={t} value={t}>
                         {t}
                       </option>
                     ))}
                   </optgroup>
                 </select>
-                {editing.id && editing.elb_type && <small>Part of Complete ELB: {editing.elb_type}</small>}
+                {editing.elb_type && <small>Part of: {editing.elb_type}</small>}
               </label>
 
               {unitField("machine_no", "Machine No.", "e.g. MCH-9921")}
@@ -2079,6 +2344,49 @@ export default function CatalogAdmin() {
         </dialog>
       )}
 
+      {/* Delete-all confirmation */}
+      {danger && (
+        <dialog open aria-modal="true" className="modal-backdrop" aria-labelledby="danger-title" onKeyDown={trapFocus}>
+          <form
+            className="modal small-modal"
+            onSubmit={(e) => {
+              e.preventDefault();
+              action(async () => {
+                const { deleted } = await api("delete-all", { folderId: danger.folderId, confirm: dangerText.trim() });
+                setDanger(null);
+                setPicked([]);
+                await load();
+                setNotice(`${deleted} record${deleted === 1 ? "" : "s"} deleted.`);
+              });
+            }}
+          >
+            <div className="modal-heading">
+              <h2 id="danger-title">Delete {danger.count} record{danger.count === 1 ? "" : "s"}?</h2>
+              <button type="button" className="close-button" disabled={busy} onClick={() => setDanger(null)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            {feedback}
+            <p className="danger-text">
+              This permanently deletes {danger.label}. Their QR codes will stop working and this cannot be undone. Export to Excel
+              first if you may need the data.
+            </p>
+            <label>
+              Type DELETE to confirm
+              <input autoFocus value={dangerText} onChange={(e) => setDangerText(e.target.value)} autoComplete="off" />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="secondary" disabled={busy} onClick={() => setDanger(null)}>
+                Cancel
+              </button>
+              <button className="primary danger-fill" disabled={busy || dangerText.trim() !== "DELETE"}>
+                Delete permanently
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
+
       {/* Product Detail Modal */}
       {selected && (
         <dialog
@@ -2253,6 +2561,17 @@ export default function CatalogAdmin() {
                 }}
               >
                 {selected.active ? "Deactivate record" : "Reactivate record"}
+              </button>
+              <button
+                className="text-button danger"
+                disabled={busy}
+                onClick={() => deleteRecords([selected.id], `${selected.name} (${selected.sku})`)}
+              >
+                Delete record
+              </button>
+              <span className="spacer" />
+              <button className="secondary" onClick={() => cloneProduct(selected)}>
+                <Glyph name="copy" /> Clone
               </button>
               <button
                 className="primary"

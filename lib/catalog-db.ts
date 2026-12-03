@@ -242,6 +242,15 @@ export async function ensureDb(): Promise<void> {
         sqliteDb.exec("ALTER TABLE products ADD COLUMN technical_notes TEXT NOT NULL DEFAULT '[]'");
       } catch {}
     }
+    // Units of a Hydraulic Lifting Barrier have their own types (HLB ...), separate from ELB units.
+    const hlbMigration = [
+      "UPDATE products SET name=CASE WHEN name=product_type THEN 'HLB ' || product_type ELSE name END, product_type='HLB ' || product_type WHERE elb_type='Hydraulic Lifting Barrier' AND product_type IN ('Pedestal Unit','Locking Unit','Control Panel Unit')",
+      "UPDATE products SET name=CASE WHEN name=product_type THEN 'HLB Power Pack Unit' ELSE name END, product_type='HLB Power Pack Unit' WHERE product_type='Power Pack Unit'",
+    ];
+    for (const stmt of hlbMigration) {
+      if (isPostgres && neonSql) await neonSql.query(stmt);
+      else sqliteDb!.exec(stmt);
+    }
     await (isPostgres && neonSql
       ? neonSql.query(
           "CREATE TABLE IF NOT EXISTS product_images (filename TEXT PRIMARY KEY, content TEXT NOT NULL)",
