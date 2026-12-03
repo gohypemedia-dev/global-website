@@ -10,14 +10,18 @@ import {
   categories,
   createProducts,
   deleteCategory,
+  deleteFolder,
   exportCsv,
   exportXlsx,
+  folders,
   getImport,
   getImports,
   getProduct,
   importSpreadsheet,
   listProducts,
+  moveProducts,
   saveCategory,
+  saveFolder,
   saveProduct,
   setProductActive,
   stats,
@@ -132,20 +136,24 @@ async function get(request: NextRequest, { params }: Context) {
   if (!(await authenticated())) return json({ error: "Please sign in." }, 401);
 
   if (action === "data") {
-    const [productData, catList, statList, importList] =
+    const [productData, catList, statList, importList, folderList] =
       await Promise.all([
         listProducts(
           q.get("q") || "",
           q.get("category") || "",
           q.get("status") || "",
           Math.max(1, Number(q.get("page")) || 1),
+          20,
+          q.get("folder") || "",
         ),
         categories(),
         stats(),
         getImports(),
+        folders(),
       ]);
     return json({
       ...productData,
+      ...folderList,
       categories: catList,
       stats: statList,
       imports: importList,
@@ -162,8 +170,9 @@ async function get(request: NextRequest, { params }: Context) {
   if (action === "export") {
     const kind = q.get("kind") || "products";
     const format = q.get("format") || "csv";
+    const folder = q.get("folder") || "";
     if (format === "xlsx") {
-      const buffer = await exportXlsx(kind, origin);
+      const buffer = await exportXlsx(kind, origin, folder);
       return new Response(new Uint8Array(buffer), {
         headers: {
           "Content-Type":
@@ -173,7 +182,7 @@ async function get(request: NextRequest, { params }: Context) {
         },
       });
     }
-    return new Response(await exportCsv(kind, origin), {
+    return new Response(await exportCsv(kind, origin, folder), {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="${kind === "categories" ? "categories" : "products"}-export.csv"`,
@@ -271,6 +280,16 @@ export async function POST(request: NextRequest, { params }: Context) {
       await saveCategory(body.name, body.id);
       return json({ ok: true });
     }
+    if (action === "folder") {
+      return json({ id: await saveFolder(body.name, body.id) });
+    }
+    if (action === "delete-folder") {
+      await deleteFolder(body.id);
+      return json({ ok: true });
+    }
+    if (action === "move") {
+      return json({ moved: await moveProducts(body.ids, body.folderId) });
+    }
     if (action === "delete-category") {
       await deleteCategory(body.id);
       return json({ ok: true });
@@ -284,6 +303,7 @@ export async function POST(request: NextRequest, { params }: Context) {
           body.kind || "products",
           body.commit === true,
           isBinary,
+          typeof body.folderId === "string" ? body.folderId : "",
         ),
       );
     }

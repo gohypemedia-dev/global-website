@@ -6,6 +6,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Category,
+  Folder,
   ImportResult,
   Product,
   ProductInput,
@@ -41,6 +42,9 @@ type Data = {
   products: Product[];
   total: number;
   categories: Category[];
+  folders: Folder[];
+  /** Records not kept in any folder. */
+  unfiled: number;
   stats: { products: number; active: number; categories: number };
   imports: { id: string; kind: string; created_at: string }[];
 };
@@ -50,6 +54,7 @@ type Editing = ProductInput & { id?: number; sku?: string };
 const emptyProduct: ProductInput = {
   name: "",
   category_id: "",
+  folder_id: "",
   brand: "GLOBAL",
   model: "",
   description: "",
@@ -163,6 +168,18 @@ function Icon({ name }: { name: Section }) {
   );
 }
 
+function FolderIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6.5V5h6.5l2 2.5H21V19H3V6.5Z" />
+    </svg>
+  );
+}
+
+/** Folder filter values: "" = every record, "none" = records not in a folder, otherwise a folder id. */
+const ALL_RECORDS = "";
+const UNFILED = "none";
+
 export default function CatalogAdmin() {
   const [session, setSession] = useState<{
     authenticated: boolean;
@@ -173,6 +190,12 @@ export default function CatalogAdmin() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
+  // In Products: null shows the folder overview; otherwise the records of that folder.
+  const [folder, setFolder] = useState<string | null>(null);
+  const [folderQuery, setFolderQuery] = useState("");
+  const [folderEdit, setFolderEdit] = useState<{ id?: string; name: string; openAfter?: boolean } | null>(null);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [moveTo, setMoveTo] = useState("");
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -186,6 +209,7 @@ export default function CatalogAdmin() {
 
   // Import / Export
   const [kind, setKind] = useState("products");
+  const [importFolder, setImportFolder] = useState("");
   const [importFormat, setImportFormat] = useState<"csv" | "xlsx">("xlsx");
   const [csv, setCsv] = useState("");
   const [fileBase64, setFileBase64] = useState("");
@@ -203,6 +227,7 @@ export default function CatalogAdmin() {
         category,
         status,
         page: String(page),
+        folder: folder ?? ALL_RECORDS,
       });
       const nextData = await api(`data?${p}`);
       if (version === requestVersion.current) setData(nextData);
@@ -215,7 +240,7 @@ export default function CatalogAdmin() {
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
-  }, [query, category, status, page]);
+  }, [query, category, status, page, folder]);
 
   useEffect(() => {
     api("session")
@@ -245,6 +270,9 @@ export default function CatalogAdmin() {
 
   function navigate(next: Section) {
     setSection(next);
+    setFolder(null);
+    setFolderQuery("");
+    setPicked([]);
     setQuery("");
     setCategory("");
     setStatus("");
@@ -253,9 +281,43 @@ export default function CatalogAdmin() {
     setNotice("");
   }
 
-  function addProduct() {
+  /** Opens the form for a new record; inside a folder it is filed there. */
+  function addProduct(folderId = folder && folder !== UNFILED ? folder : "") {
     setError("");
-    setEditing({ ...emptyProduct, images: [], service_records: [], technical_notes: [] });
+    setEditing({ ...emptyProduct, folder_id: folderId, images: [], service_records: [], technical_notes: [] });
+  }
+
+  function openFolder(id: string | null) {
+    setFolder(id);
+    setQuery("");
+    setCategory("");
+    setStatus("");
+    setPage(1);
+    setPicked([]);
+    setMoveTo("");
+  }
+
+  const folderName = (id: string | null) =>
+    id === null
+      ? ""
+      : id === ALL_RECORDS
+        ? "All records"
+        : id === UNFILED
+          ? "Not in a folder"
+          : data?.folders.find((f) => f.id === id)?.name ?? "Folder";
+
+  function togglePick(id: number) {
+    setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function moveRecords(ids: number[], folderId: string) {
+    action(async () => {
+      const { moved } = await api("move", { ids, folderId });
+      setPicked([]);
+      setMoveTo("");
+      await load();
+      setNotice(`${moved} record${moved === 1 ? "" : "s"} moved to ${folderId ? folderName(folderId) : "Not in a folder"}.`);
+    });
   }
 
   // Divisions of the zone chosen in the form (the dropdown lists only these).
@@ -332,12 +394,18 @@ export default function CatalogAdmin() {
       setEditing(null);
       await load();
       const created = saved.ids?.length ?? 0;
+      const where = editing.folder_id ? ` in “${folderName(editing.folder_id)}”` : "";
       setNotice(
         editing.id
           ? "Equipment record updated."
           : created > 1
+<<<<<<< Updated upstream
             ? `Barrier added: ${created} component records and QR codes created.`
             : "Equipment added. Its QR code has been generated.",
+=======
+            ? `Complete ELB added${where}: ${created} QR codes created (1 Control Panel, 2 Locking and 2 Pedestal Units).`
+            : `Equipment added${where}. Its QR code has been generated.`,
+>>>>>>> Stashed changes
       );
     });
   }
@@ -506,11 +574,24 @@ export default function CatalogAdmin() {
       "Move your registry in and out with the Excel Master Sheet, without duplicates.",
   };
 
+  const selectable = section === "Products" && folder !== null;
   const productTable = (recent = false) => (
     <div className="table-scroll">
       <table>
         <thead>
           <tr>
+            {selectable && !recent && (
+              <th className="pick-cell">
+                <input
+                  type="checkbox"
+                  aria-label="Select all records on this page"
+                  checked={Boolean(data?.products.length) && data!.products.every((p) => picked.includes(p.id))}
+                  onChange={(e) =>
+                    setPicked(e.target.checked ? (data?.products.map((p) => p.id) ?? []) : [])
+                  }
+                />
+              </th>
+            )}
             <th>Type of Product</th>
             <th>QR Code Number</th>
             <th>Zonal Railway & Division</th>
@@ -524,7 +605,17 @@ export default function CatalogAdmin() {
         </thead>
         <tbody>
           {(recent ? data?.products.slice(0, 5) : data?.products)?.map((p) => (
-            <tr key={p.id}>
+            <tr key={p.id} className={picked.includes(p.id) ? "picked" : undefined}>
+              {selectable && !recent && (
+                <td className="pick-cell">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${p.name} ${p.sku}`}
+                    checked={picked.includes(p.id)}
+                    onChange={() => togglePick(p.id)}
+                  />
+                </td>
+              )}
               <td>
                 <button className="product-cell" onClick={() => setSelected(p)}>
                   <span className="product-thumb">
@@ -548,6 +639,11 @@ export default function CatalogAdmin() {
                         .filter(Boolean)
                         .join(" · ") || p.category}
                     </small>
+                    {(folder === null || folder === ALL_RECORDS) && p.folder && (
+                      <small className="folder-tag">
+                        <FolderIcon /> {p.folder}
+                      </small>
+                    )}
                   </span>
                 </button>
               </td>
@@ -597,15 +693,19 @@ export default function CatalogAdmin() {
           <h3>
             {query || category || status
               ? "No matching equipment found"
-              : "Your first railway equipment entry starts here"}
+              : selectable && folder !== ALL_RECORDS
+                ? "This folder is empty"
+                : "Your first railway equipment entry starts here"}
           </h3>
           <p>
             {query || category || status
               ? "Try another search or clear your filters."
-              : "Add a product manually or upload your QR Code File.xlsx in Import / Export."}
+              : selectable && folder !== ALL_RECORDS && folder !== UNFILED
+                ? "Add equipment here, or import a Master Sheet into this folder. Its QR codes will be kept together."
+                : "Add a product manually or upload your QR Code File.xlsx in Import / Export."}
           </p>
           {!query && !category && !status && (
-            <button className="primary" onClick={addProduct}>
+            <button className="primary" onClick={() => addProduct()}>
               ＋ Add Equipment Record
             </button>
           )}
@@ -677,7 +777,17 @@ export default function CatalogAdmin() {
       <div className="admin-main">
         <header className="topbar">
           <span>
-            Workspace <span className="slash">/</span> <strong>{section}</strong>
+            Workspace <span className="slash">/</span>{" "}
+            {section === "Products" && folder !== null ? (
+              <>
+                <button className="crumb" onClick={() => openFolder(null)}>
+                  Products
+                </button>{" "}
+                <span className="slash">/</span> <strong>{folderName(folder)}</strong>
+              </>
+            ) : (
+              <strong>{section}</strong>
+            )}
           </span>
           <div>
             <span className="admin-badge">ADMIN</span>
@@ -713,7 +823,32 @@ export default function CatalogAdmin() {
                 >
                   ＋ Add category
                 </button>
-              ) : section === "Zones & Divisions" ? null : (
+              ) : section === "Zones & Divisions" ? null : section === "Products" && folder === null ? (
+                <>
+                  <button className="secondary" onClick={() => openFolder(ALL_RECORDS)}>
+                    View all records
+                  </button>
+                  <button className="primary" onClick={() => setFolderEdit({ name: "", openAfter: true })}>
+                    ＋ New folder
+                  </button>
+                </>
+              ) : section === "Products" ? (
+                <>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      const target = folder && folder !== UNFILED ? folder : "";
+                      navigate("Import / Export");
+                      setImportFolder(target);
+                    }}
+                  >
+                    ↥ Import into {folder && folder !== UNFILED ? "this folder" : "registry"}
+                  </button>
+                  <button className="primary" onClick={() => addProduct()}>
+                    ＋ Add Equipment / ELB
+                  </button>
+                </>
+              ) : (
                 <>
                   <button
                     className="secondary"
@@ -721,7 +856,7 @@ export default function CatalogAdmin() {
                   >
                     ↥ Import Excel / CSV
                   </button>
-                  <button className="primary" onClick={addProduct}>
+                  <button className="primary" onClick={() => addProduct("")}>
                     ＋ Add Equipment / ELB
                   </button>
                 </>
@@ -829,7 +964,7 @@ export default function CatalogAdmin() {
                         onClick={() =>
                           data.products[0]
                             ? setSelected(data.products[0])
-                            : addProduct()
+                            : addProduct("")
                         }
                       >
                         {data.products[0]
@@ -851,8 +986,136 @@ export default function CatalogAdmin() {
                 </>
               )}
 
-              {(section === "Products" || section === "QR codes") && (
+              {section === "Products" && folder === null && (
                 <section className="panel">
+                  <div className="filter-bar">
+                    <input
+                      aria-label="Search folders"
+                      placeholder="Search folders…"
+                      value={folderQuery}
+                      onChange={(e) => setFolderQuery(e.target.value)}
+                    />
+                    <span>
+                      {data.folders.length} folder{data.folders.length === 1 ? "" : "s"} · {data.stats.products} records
+                    </span>
+                  </div>
+                  <div className="folder-grid">
+                    {data.folders
+                      .filter((f) => f.name.toLowerCase().includes(folderQuery.trim().toLowerCase()))
+                      .map((f) => (
+                        <article className="folder-card" key={f.id}>
+                          <button className="folder-open" onClick={() => openFolder(f.id)}>
+                            <span className="folder-icon">
+                              <FolderIcon />
+                            </span>
+                            <span>
+                              <strong>{f.name}</strong>
+                              <small>
+                                {f.count} record{f.count === 1 ? "" : "s"} · {f.count} QR code{f.count === 1 ? "" : "s"}
+                              </small>
+                            </span>
+                          </button>
+                          <div className="folder-actions">
+                            <button className="text-button" onClick={() => setFolderEdit({ id: f.id, name: f.name })}>
+                              Rename
+                            </button>
+                            <button
+                              className="text-button danger"
+                              disabled={busy || f.count > 0}
+                              title={f.count ? "Move the records out of this folder before deleting it" : undefined}
+                              onClick={() => {
+                                if (window.confirm(`Delete folder “${f.name}”?`))
+                                  action(async () => {
+                                    await api("delete-folder", { id: f.id });
+                                    await load();
+                                    setNotice("Folder deleted.");
+                                  });
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    {data.unfiled > 0 && !folderQuery.trim() && (
+                      <article className="folder-card unfiled">
+                        <button className="folder-open" onClick={() => openFolder(UNFILED)}>
+                          <span className="folder-icon">
+                            <FolderIcon />
+                          </span>
+                          <span>
+                            <strong>Not in a folder</strong>
+                            <small>
+                              {data.unfiled} record{data.unfiled === 1 ? "" : "s"} waiting to be filed
+                            </small>
+                          </span>
+                        </button>
+                      </article>
+                    )}
+                    <button className="folder-card folder-new" onClick={() => setFolderEdit({ name: "", openAfter: true })}>
+                      <span className="folder-icon">＋</span>
+                      <strong>New folder</strong>
+                      <small>Group equipment and QR codes, e.g. by site, order or LC gate</small>
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {((section === "Products" && folder !== null) || section === "QR codes") && (
+                <section className="panel">
+                  {section === "Products" && (
+                    <div className="folder-bar">
+                      <button className="text-button" onClick={() => openFolder(null)}>
+                        ← All folders
+                      </button>
+                      <h2>
+                        <FolderIcon /> {folderName(folder)}
+                      </h2>
+                      {folder && folder !== UNFILED && (
+                        <button
+                          className="text-button"
+                          onClick={() => setFolderEdit({ id: folder, name: folderName(folder) })}
+                        >
+                          Rename
+                        </button>
+                      )}
+                      <a
+                        className="secondary"
+                        download
+                        href={`/api/catalog/export?kind=products&format=xlsx&folder=${encodeURIComponent(folder ?? "")}`}
+                      >
+                        ↧ Export {folder === ALL_RECORDS ? "all" : "folder"} (.xlsx)
+                      </a>
+                    </div>
+                  )}
+                  {section === "Products" && picked.length > 0 && (
+                    <div className="move-bar" role="region" aria-label="Move selected records">
+                      <strong>
+                        {picked.length} selected
+                      </strong>
+                      <select aria-label="Move to folder" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+                        <option value="">Move to…</option>
+                        {data.folders
+                          .filter((f) => f.id !== folder)
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        {folder !== UNFILED && <option value={UNFILED}>Remove from folder</option>}
+                      </select>
+                      <button
+                        className="primary"
+                        disabled={busy || !moveTo}
+                        onClick={() => moveRecords(picked, moveTo === UNFILED ? "" : moveTo)}
+                      >
+                        Move
+                      </button>
+                      <button className="text-button" onClick={() => setPicked([])}>
+                        Clear
+                      </button>
+                    </div>
+                  )}
                   <div className="filter-bar">
                     <input
                       aria-label="Search products"
@@ -863,6 +1126,24 @@ export default function CatalogAdmin() {
                         setPage(1);
                       }}
                     />
+                    {section === "QR codes" && (
+                      <select
+                        aria-label="Filter by folder"
+                        value={folder ?? ALL_RECORDS}
+                        onChange={(e) => {
+                          setFolder(e.target.value);
+                          setPage(1);
+                        }}
+                      >
+                        <option value={ALL_RECORDS}>All folders</option>
+                        {data.folders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                        <option value={UNFILED}>Not in a folder</option>
+                      </select>
+                    )}
                     <select
                       aria-label="Filter by category"
                       value={category}
@@ -953,14 +1234,20 @@ export default function CatalogAdmin() {
                       <button
                         className="secondary"
                         disabled={page === 1 || loading}
-                        onClick={() => setPage((p) => p - 1)}
+                        onClick={() => {
+                          setPage((p) => p - 1);
+                          setPicked([]);
+                        }}
                       >
                         ← Previous
                       </button>
                       <button
                         className="secondary"
                         disabled={page * 20 >= data.total || loading}
-                        onClick={() => setPage((p) => p + 1)}
+                        onClick={() => {
+                          setPage((p) => p + 1);
+                          setPicked([]);
+                        }}
                       >
                         Next →
                       </button>
@@ -1166,6 +1453,24 @@ export default function CatalogAdmin() {
                         </a>
                       </div>
 
+                      <label className="import-folder">
+                        Import into folder
+                        <select value={importFolder} onChange={(e) => setImportFolder(e.target.value)}>
+                          <option value="">No folder</option>
+                          {data.folders.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                        <small>
+                          Every record and QR code created by this file is filed in the chosen folder.{" "}
+                          <button type="button" className="text-button" onClick={() => setFolderEdit({ name: "" })}>
+                            ＋ New folder
+                          </button>
+                        </small>
+                      </label>
+
                       <label className="upload-zone">
                         <span className="upload-icon">↥</span>
                         <strong>
@@ -1221,6 +1526,7 @@ export default function CatalogAdmin() {
                                 fileBase64,
                                 isBinary: Boolean(fileBase64),
                                 kind,
+                                folderId: importFolder,
                                 commit: false,
                               }),
                             ),
@@ -1358,12 +1664,15 @@ export default function CatalogAdmin() {
                                       fileBase64,
                                       isBinary: Boolean(fileBase64),
                                       kind,
+                                      folderId: importFolder,
                                       commit: true,
                                     }),
                                   );
                                   await load();
                                   setNotice(
-                                    "Import completed. Review the results below.",
+                                    importFolder
+                                      ? `Import completed into “${folderName(importFolder)}”. Review the results below.`
+                                      : "Import completed. Review the results below.",
                                   );
                                 })
                               }
@@ -1476,6 +1785,28 @@ export default function CatalogAdmin() {
                   <small>Generated automatically. It cannot be edited.</small>
                 </label>
               )}
+
+              <label className={editing.id ? "" : "full-width"}>
+                Folder
+                <select
+                  value={editing.folder_id}
+                  onChange={(e) => setEditing({ ...editing, folder_id: e.target.value })}
+                >
+                  <option value="">No folder</option>
+                  {data?.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  {editing.id
+                    ? "Moving a record to another folder keeps its QR code."
+                    : isCompleteElb(editing.product_type)
+                      ? "All 5 QR codes of this ELB are filed here."
+                      : "The new QR code is filed here."}
+                </small>
+              </label>
 
               {/* Type of Product (also the product title) */}
               <label className={editing.id ? "" : "full-width"}>
@@ -1814,6 +2145,60 @@ export default function CatalogAdmin() {
         </dialog>
       )}
 
+      {/* Folder Create / Rename Dialog */}
+      {folderEdit && (
+        <dialog open aria-modal="true" className="modal-backdrop" aria-labelledby="folder-title" onKeyDown={trapFocus}>
+          <form
+            className="modal small-modal"
+            onSubmit={(e) => {
+              e.preventDefault();
+              action(async () => {
+                const { id } = await api("folder", { id: folderEdit.id, name: folderEdit.name });
+                const creating = !folderEdit.id;
+                setFolderEdit(null);
+                if (creating && section === "Import / Export") setImportFolder(id);
+                if (creating && folderEdit.openAfter) openFolder(id);
+                await load();
+                setNotice(creating ? `Folder “${folderEdit.name.trim()}” created.` : "Folder renamed.");
+              });
+            }}
+          >
+            <div className="modal-heading">
+              <h2 id="folder-title">{folderEdit.id ? "Rename folder" : "New folder"}</h2>
+              <button
+                type="button"
+                className="close-button"
+                disabled={busy}
+                onClick={() => setFolderEdit(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            {feedback}
+            <label>
+              Folder name
+              <input
+                autoFocus
+                required
+                maxLength={120}
+                placeholder="e.g. WCR Bhopal – Order 1126"
+                value={folderEdit.name}
+                onChange={(e) => setFolderEdit({ ...folderEdit, name: e.target.value })}
+              />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="secondary" disabled={busy} onClick={() => setFolderEdit(null)}>
+                Cancel
+              </button>
+              <button className="primary" disabled={busy}>
+                {folderEdit.id ? "Save name" : "Create folder"}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
+
       {/* Category Edit Dialog */}
       {categoryEdit && (
         <dialog
@@ -1913,6 +2298,7 @@ export default function CatalogAdmin() {
                 <dl className="product-facts">
                   {[
                     ["QR Code Number", selected.sku],
+                    ["Folder", selected.folder || "Not in a folder"],
                     ["Type of Product", selected.product_type || selected.name],
                     ["Part of Complete ELB", selected.elb_type || "—"],
                     ["Machine No.", selected.machine_no || "—"],

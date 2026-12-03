@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as xlsx from "xlsx";
+import Papa from "papaparse";
 
 const dir = mkdtempSync(path.join(tmpdir(), "railway-test-"));
 process.env.CATALOG_DATA_DIR = dir;
@@ -282,4 +283,50 @@ test("registry: random QR numbers, Complete ELB sets, validation and Excel round
   const csv = await exportCsv("products", "http://localhost:3000");
   assert.ok(csv.startsWith("Machine No.,Type of Product,Pedestal No.,Locking No.,Control Panel No.,Zonal Railway,Division"));
   assert.ok(csv.includes("ELB 24 V DC With Hand Generator"));
+
+  // Folders: records and their QR codes are created inside a folder, listed by folder and moved between folders.
+  const siteA = await catalog.saveFolder("Site A");
+  const siteB = await catalog.saveFolder("Site B");
+  await assert.rejects(catalog.saveFolder("site a"), /already exists/);
+  const folderElb = await createProducts({
+    product_type: "ELB 110 V AC",
+    machine_no: "FOLDER-M1",
+    pedestal_no: "FP-1, FP-2",
+    locking_no: "FL-1, FL-2",
+    control_panel_no: "FC-1",
+    folder_id: siteA,
+  });
+  assert.equal(folderElb.length, 5);
+  const inA = await listProducts("", "", "", 1, 20, siteA);
+  assert.equal(inA.total, 5);
+  assert.ok(inA.products.every((p) => p.folder === "Site A" && p.folder_id === siteA));
+  await assert.rejects(createProducts({ folder_id: "missing-folder" }), /no longer exists/);
+
+  const folderList = await catalog.folders();
+  assert.deepEqual(folderList.folders.map((f) => [f.name, f.count]), [["Site A", 5], ["Site B", 0]]);
+  const unfiledTotal = (await listProducts("", "", "", 1, 20, "none")).total;
+  assert.equal(folderList.unfiled, unfiledTotal);
+  assert.ok(unfiledTotal > 0);
+
+  // Editing a record keeps its folder unless it is changed.
+  const filed = inA.products[0];
+  await saveProduct({ ...filed, version_no: "v9" }, filed.id);
+  assert.equal((await getProduct(filed.sku))!.folder_id, siteA);
+
+  assert.equal(await catalog.moveProducts(folderElb.slice(0, 2), siteB), 2);
+  assert.equal((await listProducts("", "", "", 1, 20, siteB)).total, 2);
+  await assert.rejects(catalog.deleteFolder(siteB), /Move or remove/);
+  await catalog.moveProducts(folderElb.slice(0, 2), "");
+  await catalog.deleteFolder(siteB);
+  assert.deepEqual((await catalog.folders()).folders.map((f) => f.name), ["Site A"]);
+
+  // Importing into a folder files every created record there; exports can be limited to a folder.
+  const unfiledImport = await catalog.importCsv("Type of Product,Pedestal No.\nPedestal Unit,FOLDER-P9", "products", true);
+  assert.equal(unfiledImport.created, 1);
+  await importSpreadsheet("Type of Product,Pedestal No.\nPedestal Unit,FOLDER-P10", "products", true, false, siteA);
+  assert.equal((await listProducts("FOLDER-P10", "", "", 1, 20, siteA)).total, 1);
+  assert.equal((await listProducts("FOLDER-P9", "", "", 1, 20, siteA)).total, 0);
+  const folderCsv = Papa.parse<Record<string, string>>(await exportCsv("products", "http://x", siteA), { header: true }).data;
+  assert.equal(folderCsv.length, 4); // 3 ELB units left in Site A + 1 imported
+  assert.ok(folderCsv.every((r) => r.Folder === "Site A"));
 });

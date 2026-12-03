@@ -34,9 +34,14 @@ export { dataDir, db };
 
 export type Category = { id: string; name: string; count: number };
 
+/** A folder groups equipment records (and their QR codes) for easier maintenance. */
+export type Folder = { id: string; name: string; count: number; created_at: string };
+
 export type ProductInput = {
   name: string;
   category_id: string;
+  /** The folder this record is kept in; empty for records not yet filed. */
+  folder_id: string;
   brand: string;
   model: string;
   description: string;
@@ -84,6 +89,8 @@ export type Product = ProductInput & {
   sku: string;
   serial: string;
   category: string;
+  /** Name of the record's folder; empty when unfiled. */
+  folder: string;
   active: number;
   created_at: string;
   updated_at: string;
@@ -136,6 +143,8 @@ function hydrate(row: Record<string, unknown>): Product {
     images: parseJsonArray(row.images).filter((u): u is string => typeof u === "string"),
     serial: serial(Number(row.id)),
     sku: text("sku"),
+    folder_id: text("folder_id"),
+    folder: text("folder"),
     product_type: text("product_type"),
     zone: text("zone"),
     division: text("division"),
@@ -235,6 +244,81 @@ export async function deleteCategory(id: string): Promise<void> {
 }
 
 // -------------------------------------------------------------
+// Folders
+// -------------------------------------------------------------
+export async function folders(): Promise<{ folders: Folder[]; unfiled: number }> {
+  const rows = await query<{ id: string; name: string; created_at: unknown; count: number | string }>(
+    "SELECT f.id, f.name, f.created_at, COUNT(p.id) AS count FROM folders f LEFT JOIN products p ON p.folder_id=f.id GROUP BY f.id, f.name, f.created_at ORDER BY f.name",
+  );
+  const unfiled = await queryOne<{ total: number | string }>(
+    "SELECT COUNT(*) AS total FROM products p WHERE p.folder_id='' OR NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=p.folder_id)",
+  );
+  return {
+    folders: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      count: Number(r.count || 0),
+      created_at: isoTimestamp(r.created_at),
+    })),
+    unfiled: Number(unfiled?.total || 0),
+  };
+}
+
+/** Creates or renames a folder. Returns its id. */
+export async function saveFolder(name: string, id?: string): Promise<string> {
+  name = String(name || "").trim();
+  if (!name || name.length > 120) throw new Error("Folder name must contain 1–120 characters.");
+  const existing = await queryOne<{ id: string }>(
+    "SELECT id FROM folders WHERE name_key=$1 AND id!=$2",
+    [key(name), id || ""],
+  );
+  if (existing) throw new Error("A folder with this name already exists.");
+  if (id) {
+    const row = await queryOne<{ id: string }>(
+      "UPDATE folders SET name=$1, name_key=$2 WHERE id=$3 RETURNING id",
+      [name, key(name), id],
+    );
+    if (!row) throw new Error("Folder not found.");
+    return row.id;
+  }
+  const newId = randomUUID();
+  await execute("INSERT INTO folders (id, name, name_key) VALUES ($1, $2, $3)", [newId, name, key(name)]);
+  return newId;
+}
+
+/** Deletes an empty folder. Records must be moved out first so no QR code is lost track of. */
+export async function deleteFolder(id: string): Promise<void> {
+  const product = await queryOne<{ id: number }>("SELECT id FROM products WHERE folder_id=$1 LIMIT 1", [id]);
+  if (product) throw new Error("Move or remove the records in this folder before deleting it.");
+  await execute("DELETE FROM folders WHERE id=$1", [id]);
+}
+
+/** Moves records into a folder (or out of every folder when folderId is empty). */
+export async function moveProducts(ids: unknown, folderId: unknown): Promise<number> {
+  const list = Array.isArray(ids) ? ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  if (!list.length) throw new Error("Choose at least one record to move.");
+  if (list.length > 1000) throw new Error("Move at most 1,000 records at a time.");
+  const target = await resolveFolder(folderId);
+  let moved = 0;
+  for (const id of list) {
+    const { rowCount } = await execute(
+      "UPDATE products SET folder_id=$1, updated_at=NOW() WHERE id=$2",
+      [target, id],
+    );
+    moved += rowCount ? 1 : 0;
+  }
+  return moved;
+}
+
+async function resolveFolder(folderId: unknown): Promise<string> {
+  const id = String(folderId ?? "").trim();
+  if (!id) return "";
+  const row = await queryOne<{ id: string }>("SELECT id FROM folders WHERE id=$1", [id]);
+  if (!row) throw new Error("That folder no longer exists. Refresh and choose another folder.");
+  return row.id;
+}
+
+// -------------------------------------------------------------
 // QR Code Numbers
 // -------------------------------------------------------------
 /** A random (not sequential) 16-digit QR Code Number. The first digit is never 0. */
@@ -262,6 +346,7 @@ async function uniqueQrNumber(): Promise<string> {
 const TEXT_FIELDS = [
   "name",
   "category_id",
+  "folder_id",
   "brand",
   "model",
   "description",
@@ -369,6 +454,7 @@ export async function validateProduct(
     ? await queryOne<{ id: string }>("SELECT id FROM categories WHERE id=$1", [input.category_id])
     : undefined;
   if (!category) input.category_id = await ensureRailwayCategory();
+  input.folder_id = await resolveFolder(input.folder_id);
 
   input.brand ||= "GLOBAL";
   input.website_url ||= DEFAULT_WEBSITE;
@@ -452,7 +538,11 @@ const COLUMNS = [
   "comments",
   "product_type",
   "control_panel_no",
+<<<<<<< Updated upstream
   "power_pack_no",
+=======
+  "folder_id",
+>>>>>>> Stashed changes
   "service_records",
   "technical_notes",
 ] as const;
@@ -516,7 +606,7 @@ export async function saveProduct(
 }
 
 const select =
-  "SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id=p.category_id";
+  "SELECT p.*, c.name AS category, COALESCE(f.name, '') AS folder FROM products p JOIN categories c ON c.id=p.category_id LEFT JOIN folders f ON f.id=p.folder_id";
 
 export async function getProduct(
   publicId: string,
@@ -534,6 +624,7 @@ export async function listProducts(
   status = "",
   page = 1,
   limit = 20,
+  folder = "",
 ) {
   const searchPattern = `%${queryParam}%`;
   const serialExpr = isPostgres ? "('PRD-' || LPAD(p.id::text, 6, '0'))" : "printf('PRD-%06d', p.id)";
@@ -554,9 +645,10 @@ export async function listProducts(
     serialExpr,
   ];
   const where = ` WHERE (${searchable.map((c) => `${c} ILIKE $1`).join(" OR ")})
-    AND ($2='' OR p.category_id=$2) AND ($3='' OR p.active=$4)`;
+    AND ($2='' OR p.category_id=$2) AND ($3='' OR p.active=$4)
+    AND ($5='' OR ($5='none' AND (p.folder_id='' OR NOT EXISTS (SELECT 1 FROM folders f2 WHERE f2.id=p.folder_id))) OR p.folder_id=$5)`;
   const activeVal = status === "inactive" ? 0 : 1;
-  const args = [searchPattern, category, status, activeVal];
+  const args = [searchPattern, category, status, activeVal, folder];
 
   const countRow = await queryOne<{ total: number | string }>(
     `SELECT COUNT(*) AS total FROM products p${where}`,
@@ -566,7 +658,7 @@ export async function listProducts(
 
   const offset = (page - 1) * limit;
   const rows = await query(
-    `${select}${where} ORDER BY p.id DESC LIMIT $5 OFFSET $6`,
+    `${select}${where} ORDER BY p.id DESC LIMIT $6 OFFSET $7`,
     [...args, limit, offset],
   );
 
@@ -659,6 +751,7 @@ const EXPORT_HEADERS = [
   "Comments",
   "Public QR Link",
   "Status",
+  "Folder",
 ] as const;
 
 /** Header names from the earlier template, still accepted on import. */
@@ -684,7 +777,7 @@ const HEADER_ALIASES: Record<string, string[]> = {
 
 /** Columns that are calculated or informational; a row containing only these is treated as empty. */
 const COMPUTED_HEADERS = new Set(
-  ["s.no", "date of warranty expiry", "under warranty?", "under warranty", "public qr link", "status", "qr code number"],
+  ["s.no", "date of warranty expiry", "under warranty?", "under warranty", "public qr link", "status", "qr code number", "folder"],
 );
 
 function pick(row: Record<string, string>, header: string): string {
@@ -807,9 +900,11 @@ export async function importSpreadsheet(
   kind: string,
   commit = false,
   isBinary = false,
+  folderId = "",
 ): Promise<ImportResult> {
   if (!["products", "categories"].includes(kind))
     throw new Error("Choose products or categories.");
+  const folder = await resolveFolder(folderId);
 
   const rawData = await parseSpreadsheetData(input, isBinary);
   if (rawData.length === 0) throw new Error("No valid data rows found in the uploaded file.");
@@ -866,7 +961,7 @@ export async function importSpreadsheet(
         }
       }
 
-      const product = await validateProduct(parsed.input);
+      const product = await validateProduct({ ...parsed.input, folder_id: folder });
       const records = expandRecords(product);
       const identity = identityKey(product);
       if (identity) {
@@ -946,29 +1041,40 @@ function exportRow(p: Product, origin: string): string[] {
     formatNotes(p.technical_notes),
     `${origin}/p/${p.public_id}`,
     p.active ? "Active" : "Inactive",
+    p.folder,
   ];
 }
 
-export async function exportCsv(kind: string, origin: string): Promise<string> {
+/** All records for an export, optionally limited to one folder ("none" = unfiled). */
+async function exportProducts(folder = ""): Promise<Product[]> {
+  const rows = !folder
+    ? await query(`${select} ORDER BY p.id`)
+    : folder === "none"
+      ? await query(`${select} WHERE f.id IS NULL ORDER BY p.id`)
+      : await query(`${select} WHERE p.folder_id=$1 ORDER BY p.id`, [folder]);
+  return rows.map(hydrate);
+}
+
+export async function exportCsv(kind: string, origin: string, folder = ""): Promise<string> {
   if (kind === "categories") {
     const cats = await categories();
     return Papa.unparse({ fields: ["Category Name"], data: cats.map((c) => [c.name]) }, { escapeFormulae: true });
   }
-  const products = (await query(`${select} ORDER BY p.id`)).map(hydrate);
+  const products = await exportProducts(folder);
   return Papa.unparse(
     { fields: [...MASTER_HEADERS, ...EXPORT_HEADERS], data: products.map((p) => exportRow(p, origin)) },
     { escapeFormulae: true },
   );
 }
 
-export async function exportXlsx(kind: string, origin: string): Promise<Buffer> {
+export async function exportXlsx(kind: string, origin: string, folder = ""): Promise<Buffer> {
   if (kind === "categories") {
     const cats = await categories();
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([["Category Name"], ...cats.map((c) => [c.name])]), "Categories");
     return xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
   }
-  const products = (await query(`${select} ORDER BY p.id`)).map(hydrate);
+  const products = await exportProducts(folder);
   return buildMasterWorkbook(products, origin);
 }
 
@@ -1029,6 +1135,7 @@ async function buildMasterWorkbook(products: Product[], origin: string): Promise
     "ELB Model": 34,
     Comments: 36,
     "Public QR Link": 60,
+    Folder: 24,
   };
   ws.columns = headers.map((h) => ({ header: h, key: h, width: widths[h] ?? 18 }));
   const col = (h: string) => ws.getColumn(headers.indexOf(h) + 1).letter;

@@ -25,6 +25,7 @@ The initial database is empty. There are no default credentials or demonstration
 - **Comments / Technical Notes**: separate entries added with "Add note"; each has a date (today by default), its own text and up to 8 images. A Comments column in an imported sheet becomes one note; older records' single comment appears as their first note. Exports list one note per line in the Comments column.
 - Internal serial numbers (`PRD-000001`) come from the auto-increment primary key and are never reused. QR images contain a permanent random public identifier (`/p/<id>`).
 - Deactivation keeps the record and changes the public page to “Equipment Record Inactive.” Reactivation restores it.
+- **Folders** keep records and their QR codes together (e.g. per site, order or LC gate). Products opens on the folder overview; inside a folder, "Add Equipment" and "Import into this folder" file every new record (all 5 units of a Complete ELB) there. Records can be moved between folders (checkboxes + "Move to…") or edited to another folder without changing their QR code. A folder can be deleted only when empty. Exports include a Folder column and can be limited to one folder (`/api/catalog/export?folder=<id>`, or `folder=none` for unfiled records). Older records start in "Not in a folder".
 - Categories use trimmed, case-insensitive names. New railway records go into “Railway Equipment”.
 
 ## Excel Master Sheet
